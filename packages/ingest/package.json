@@ -13,6 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "exceljs": "^4.4.0",
     "fflate": "^0.8.4",
     "mammoth": "^1.13.1",

@@ -59,6 +59,9 @@ jobs:
 
       - name: Deploy API
         if: matrix.app == 'api'
+        env:
+          # Set the variable ANTHROPIC_ENABLED=true once the sealdoc-anthropic-key secret exists.
+          ANTHROPIC_SECRET: ${{ vars.ANTHROPIC_ENABLED == 'true' && ',ANTHROPIC_API_KEY=sealdoc-anthropic-key:latest' || '' }}
         run: |
           gcloud run deploy sealdoc-api \
             --image "$IMAGE" \
@@ -70,8 +73,8 @@ jobs:
             --min-instances 0 --max-instances 4 \
             --network "${{ vars.GCP_NETWORK }}" --subnet "${{ vars.GCP_SUBNET }}" \
             --vpc-egress all-traffic \
-            --set-env-vars "NODE_ENV=production,LOG_LEVEL=info,TRUST_PROXY=1,WEB_ORIGIN=${{ vars.STAGING_WEB_ORIGIN }},MONGODB_DB_NAME=sealdoc_staging,KEY_PROVIDER=secret-manager,MASTER_KEY_SECRET=projects/$PROJECT_ID/secrets/sealdoc-master-key/versions/latest,WORKER_URL=$WORKER_URL,JOB_QUEUE=cloud-tasks,JOB_AUTH=oidc,TASKS_QUEUE=projects/$PROJECT_ID/locations/$REGION/queues/sealdoc-ingest,TASKS_INVOKER_SA=$TASKS_INVOKER_SA" \
-            --set-secrets "MONGODB_URI=sealdoc-mongodb-uri:latest,JWT_SECRET=sealdoc-jwt-secret:latest"
+            --set-env-vars "NODE_ENV=production,LOG_LEVEL=info,TRUST_PROXY=1,WEB_ORIGIN=${{ vars.STAGING_WEB_ORIGIN }},MONGODB_DB_NAME=sealdoc_staging,KEY_PROVIDER=secret-manager,MASTER_KEY_SECRET=projects/$PROJECT_ID/secrets/sealdoc-master-key/versions/latest,WORKER_URL=$WORKER_URL,JOB_QUEUE=cloud-tasks,JOB_AUTH=oidc,TASKS_QUEUE=projects/$PROJECT_ID/locations/$REGION/queues/sealdoc-ingest,TASKS_INVOKER_SA=$TASKS_INVOKER_SA,AI_PROVIDER=openai,PURGE_AFTER_DAYS=30" \
+            --set-secrets "MONGODB_URI=sealdoc-mongodb-uri:latest,JWT_SECRET=sealdoc-jwt-secret:latest,OPENAI_API_KEY=sealdoc-openai-key:latest$ANTHROPIC_SECRET"
 
       - name: Deploy worker
         if: matrix.app == 'worker'
@@ -86,5 +89,5 @@ jobs:
             --min-instances 0 --max-instances 4 \
             --network "${{ vars.GCP_NETWORK }}" --subnet "${{ vars.GCP_SUBNET }}" \
             --vpc-egress all-traffic \
-            --set-env-vars "NODE_ENV=production,LOG_LEVEL=info,WEB_ORIGIN=${{ vars.STAGING_WEB_ORIGIN }},MONGODB_DB_NAME=sealdoc_staging,KEY_PROVIDER=secret-manager,MASTER_KEY_SECRET=projects/$PROJECT_ID/secrets/sealdoc-master-key/versions/latest,WORKER_URL=$WORKER_URL,JOB_QUEUE=cloud-tasks,JOB_AUTH=oidc,TASKS_QUEUE=projects/$PROJECT_ID/locations/$REGION/queues/sealdoc-ingest,TASKS_INVOKER_SA=$TASKS_INVOKER_SA" \
-            --set-secrets "MONGODB_URI=sealdoc-mongodb-uri:latest"
+            --set-env-vars "NODE_ENV=production,LOG_LEVEL=info,WEB_ORIGIN=${{ vars.STAGING_WEB_ORIGIN }},MONGODB_DB_NAME=sealdoc_staging,KEY_PROVIDER=secret-manager,MASTER_KEY_SECRET=projects/$PROJECT_ID/secrets/sealdoc-master-key/versions/latest,WORKER_URL=$WORKER_URL,JOB_QUEUE=cloud-tasks,JOB_AUTH=oidc,TASKS_QUEUE=projects/$PROJECT_ID/locations/$REGION/queues/sealdoc-ingest,TASKS_INVOKER_SA=$TASKS_INVOKER_SA,AI_PROVIDER=openai,OCR_MAX_PAGES=300" \
+            --set-secrets "MONGODB_URI=sealdoc-mongodb-uri:latest,OPENAI_API_KEY=sealdoc-openai-key:latest"

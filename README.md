@@ -15,13 +15,16 @@ packages/
   crypto/    Envelope encryption: master key, user keys, document keys, fields, segments, blind index
   storage/   Encrypted files in GridFS (one encrypted segment per chunk), versions, upload cleanup
   jobs/      Job queues (Cloud Tasks, local HTTP, in-memory) and worker authentication
-  ingest/    Text extraction to Markdown with page markers for every supported format
+  ingest/    Text extraction to Markdown with page markers, PDF page rendering for OCR, chunking
+  ai/        AI providers (OpenAI, Anthropic, and an offline fake for tests): chat, embeddings, OCR
   config/    Shared tsconfig and ESLint settings
 docs/
   deploy-staging.md   One-time Google Cloud setup and how staging deploys
+  security.md         Security controls and how each one is checked
+  operations.md       Backups, key-recovery drill, nightly purge, load test results
+scripts/
+  load-test.mjs       Concurrent large uploads against a running stack
 ```
-
-An `ai` package arrives with part 10.
 
 ## Requirements
 
@@ -53,6 +56,8 @@ pnpm dev
 | `pnpm format`                                      | Format the repo with Prettier                                                              |
 | `pnpm --filter @sealdoc/web e2e`                   | Playwright tests against a running stack (`E2E_BASE_URL`, default `http://localhost:3000`) |
 | `pnpm --filter @sealdoc/api admin:promote <email>` | Give an existing account the admin role (`--demote` takes it away)                         |
+| `pnpm --filter @sealdoc/worker drill [n]`          | Key-recovery drill: open `n` sampled documents with the current master key                 |
+| `node scripts/load-test.mjs --users 3 --mb 100`    | Upload large files from several users at once and time processing                          |
 
 Once `pnpm dev` is running, `/health` on ports 4000 and 4100 says the process is up and `/ready` says it can reach MongoDB.
 
@@ -63,9 +68,18 @@ Tests need no running database: `packages/db` starts an in-memory MongoDB replic
 1. **Upload** (`POST /uploads`, `PUT /uploads/:id/parts/:n`, `POST /uploads/:id/complete`). The browser sends 8 MB parts, each with its SHA-256. The API checks the first bytes against the claimed format, encrypts each 1 MB segment with the document's own key and writes it straight into GridFS. Completing checks the SHA-256 of the whole file. Uploads not finished in 24 hours are removed.
 2. **Queue**. The API queues an `ingest` job holding ids only. Locally it posts to the worker with a shared secret; in the cloud it is a Cloud Task signed with OIDC.
 3. **Extract**. The worker decrypts the file and extracts its text in a worker thread with a time and memory limit and no access to the process's environment. Office files are checked for macros, zip bombs and type mismatches first.
-4. **Version 1**. The Markdown text, with `<!-- page: N -->` markers, is stored encrypted with the document key. The web app follows progress on `GET /documents/:id/events` (server-sent events) and reads the text from `GET /documents/:id/content`.
+4. **OCR**. PDF pages with no text are rendered to images in the same sandbox and read by the OCR model (at most `OCR_MAX_PAGES` per document).
+5. **Version 1**. The Markdown text, with `<!-- page: N -->` markers, is stored encrypted with the document key. The web app follows progress on `GET /documents/:id/events` (server-sent events) and reads the text from `GET /documents/:id/content`.
+6. **Chunks and embeddings**. The text is split into overlapping passages, embedded in batches and stored encrypted (text, section path and vector), with HMAC keyword tokens for search.
+7. **Chat**. A conversation covers one document, several, or a folder. Each question finds the best passages (vector similarity plus keyword tokens, decrypted in memory), sends them to the model as data, and streams the answer with page citations. Credits are reserved first and charged once for the tokens used.
+8. **Edits**. The model can propose exact text changes, shown as a redline. Users can also edit the text themselves (Edit on the document page, up to 5 MB of text) and review their changes as a redline before saving. Either way a new version is saved and re-indexed; older versions can be viewed and restored.
+9. **Delete and purge**. Deleting hides a document at once; after `PURGE_AFTER_DAYS` the nightly purge removes every trace, its key included.
 
 Failed jobs retry up to 3 times; files that can never be read (password-protected, macros, damaged) fail at once with a reason code, and `POST /documents/:id/retry` queues them again.
+
+## AI settings
+
+`AI_PROVIDER=fake` (the default) runs everything offline with a simple built-in model, which is what the tests use. Set `AI_PROVIDER=openai` and `OPENAI_API_KEY` for real answers, embeddings and OCR; add `ANTHROPIC_API_KEY` to offer Claude models. Which models users can pick, and their credit prices, are set in Admin, Models. Changing `OPENAI_EMBEDDING_MODEL` or its dimensions means every document must be re-indexed.
 
 ## Encryption
 
@@ -81,7 +95,7 @@ Route handlers read and write user data only through `forUser(db, userId)` from 
 
 ## Development parts
 
-Phase 1 is delivered in 19 reviewable parts. Done so far:
+Phase 1 is delivered in 19 reviewable parts:
 
 1. Repo scaffold
 2. Config and data layer
@@ -92,3 +106,13 @@ Phase 1 is delivered in 19 reviewable parts. Done so far:
 7. Upload API
 8. Worker and job queue
 9. Text extraction
+10. AI provider layer and OCR
+11. Chunks and embeddings
+12. Library UI (folders, labels, upload, document view)
+13. Delete and purge
+14. Credits and model catalogue
+15. Chat backend (retrieval, citations, streaming, summaries)
+16. Chat UI
+17. Edit proposals and versions
+18. Admin console
+19. Hardening and launch check (`docs/security.md`, `docs/operations.md`)

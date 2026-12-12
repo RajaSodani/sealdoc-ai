@@ -131,7 +131,8 @@ export interface DocumentVersionDoc {
   contentEnc: EncryptedField | null;
   contentFileId: ObjectId | null;
   sizeBytes: number;
-  source: 'extraction' | 'proposal' | 'manual';
+  /** manual: restored from an older version. edit: changed by hand in the editor. */
+  source: 'extraction' | 'proposal' | 'manual' | 'edit';
   fromMessageId: ObjectId | null;
   createdAt: Date;
 }

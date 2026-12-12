@@ -39,8 +39,12 @@ export const serverEnvSchema = z
     // Sessions (API only).
     /** Signs access tokens. 32+ random characters: openssl rand -base64 48 */
     JWT_SECRET: z.string().min(32, 'must be at least 32 characters').optional(),
-    /** Credits granted on registration. Set this to your chosen amount. */
-    SIGNUP_CREDITS: z.coerce.number().int().min(0).default(0),
+    /** Credits every new account starts with. Never 0: each sign-up gets some to try the app. */
+    SIGNUP_CREDITS: z.coerce
+      .number()
+      .int()
+      .min(1, 'must be at least 1, every new account gets credits')
+      .default(500),
     /** Per-IP limits on the auth routes. */
     RATE_LIMIT_REGISTER_PER_HOUR: z.coerce.number().int().min(1).default(5),
     RATE_LIMIT_LOGIN_PER_15_MIN: z.coerce.number().int().min(1).default(20),
@@ -60,6 +64,23 @@ export const serverEnvSchema = z
     TASKS_QUEUE: z.string().startsWith('projects/').optional(),
     /** Service account Cloud Tasks signs its OIDC tokens as; the only caller the worker accepts. */
     TASKS_INVOKER_SA: z.email().optional(),
+
+    // AI providers (part 10). Keys come from Secret Manager in the cloud, never from the repo.
+    /** openai in staging and production; fake answers offline so the app runs without keys. */
+    AI_PROVIDER: z.enum(['openai', 'fake']).default('fake'),
+    OPENAI_API_KEY: z.string().min(20).optional(),
+    /** Only to point at a compatible gateway; leave unset for api.openai.com. */
+    OPENAI_BASE_URL: z.url().optional(),
+    OPENAI_EMBEDDING_MODEL: z.string().min(1).default('text-embedding-3-small'),
+    OPENAI_EMBEDDING_DIMENSIONS: z.coerce.number().int().min(64).max(4096).default(1536),
+    /** Vision model that reads scanned pages. */
+    OPENAI_OCR_MODEL: z.string().min(1).default('gpt-6-luna'),
+    /** Optional: enables Anthropic models in the model picker. */
+    ANTHROPIC_API_KEY: z.string().min(20).optional(),
+    /** Most scanned pages read per document; pages past this stay empty. */
+    OCR_MAX_PAGES: z.coerce.number().int().min(0).max(2000).default(300),
+    /** Days a deleted document is kept before the purge removes it for good. */
+    PURGE_AFTER_DAYS: z.coerce.number().int().min(0).max(365).default(30),
   })
   .superRefine((env, ctx) => {
     const need = (name: keyof typeof env, when: boolean, message: string) => {
@@ -85,7 +106,16 @@ export const serverEnvSchema = z
       'is required for Cloud Tasks and OIDC',
     );
 
+    need('OPENAI_API_KEY', env.AI_PROVIDER === 'openai', 'is required when AI_PROVIDER=openai');
+
     if (env.NODE_ENV !== 'production') return;
+    if (env.AI_PROVIDER === 'fake') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AI_PROVIDER'],
+        message: 'production needs a real provider: AI_PROVIDER=openai',
+      });
+    }
     if (env.JOB_AUTH !== 'oidc' || env.JOB_QUEUE !== 'cloud-tasks') {
       ctx.addIssue({
         code: 'custom',

@@ -2,10 +2,12 @@
 export interface JobPayloads {
   /** Read the uploaded file and build version 1 of the document's text. */
   ingest: { documentId: string; userId: string };
+  /** Re-chunk and re-embed a document after a new version was accepted. */
+  reindex: { documentId: string; userId: string; versionId: string };
 }
 
 export type JobType = keyof JobPayloads;
-export const JOB_TYPES = ['ingest'] as const satisfies readonly JobType[];
+export const JOB_TYPES = ['ingest', 'reindex'] as const satisfies readonly JobType[];
 
 /** Attempts per job, the first included. The Cloud Tasks queue is set to the same number. */
 export const MAX_ATTEMPTS = 3;

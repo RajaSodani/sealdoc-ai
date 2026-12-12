@@ -1,11 +1,18 @@
-import { createHash } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { collection, ObjectId } from '@sealdoc/db';
 import { must } from '@sealdoc/db/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PASSWORD, signedInAgent, startHarness, WEB_ORIGIN, type Harness } from '../test/harness';
+import {
+  PASSWORD,
+  signedInAgent,
+  startHarness,
+  uploadText,
+  WEB_ORIGIN,
+  type Agent,
+  type Harness,
+} from '../test/harness';
 
 let h: Harness;
 beforeAll(async () => {
@@ -14,34 +21,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await h.stop();
 });
-
-type Agent = Awaited<ReturnType<typeof signedInAgent>>;
-
-async function uploadText(a: Agent, text = 'hello world\n') {
-  const data = Buffer.from(text);
-  const created = await a.agent
-    .post('/uploads')
-    .set('Origin', WEB_ORIGIN)
-    .set('X-CSRF-Token', a.csrf)
-    .send({ fileName: 'note.txt', sizeBytes: data.length })
-    .expect(201);
-  const id = created.body.uploadId as string;
-  await a.agent
-    .put(`/uploads/${id}/parts/0`)
-    .set('Origin', WEB_ORIGIN)
-    .set('X-CSRF-Token', a.csrf)
-    .set('Content-Type', 'application/octet-stream')
-    .set('X-Part-SHA256', createHash('sha256').update(data).digest('hex'))
-    .send(data)
-    .expect(204);
-  await a.agent
-    .post(`/uploads/${id}/complete`)
-    .set('Origin', WEB_ORIGIN)
-    .set('X-CSRF-Token', a.csrf)
-    .send({ sha256: createHash('sha256').update(data).digest('hex') })
-    .expect(200);
-  return id;
-}
 
 const setDoc = (id: string, set: Record<string, unknown>) =>
   collection(h.t.db, 'documents').updateOne({ _id: new ObjectId(id) }, { $set: set });

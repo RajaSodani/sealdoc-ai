@@ -1,3 +1,11 @@
 packages:
   - apps/*
   - packages/*
+
+# Patched versions of packages exceljs pulls in (pnpm audit, part 19).
+overrides:
+  unzipper: '>=0.12.5'
+  uuid: '>=11.1.1'
+  glob@<=14.0.5: '>=14.0.6'
+  # Test-only (pptxgenjs builds sample decks); never shipped.
+  image-size: '>=2.0.3'

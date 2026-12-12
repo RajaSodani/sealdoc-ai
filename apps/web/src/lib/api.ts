@@ -96,6 +96,74 @@ export class ApiClient {
   post<T>(path: string, body?: unknown) {
     return this.request<T>('POST', path, body);
   }
+
+  patch<T>(path: string, body?: unknown) {
+    return this.request<T>('PATCH', path, body);
+  }
+
+  delete<T>(path: string) {
+    return this.request<T>('DELETE', path);
+  }
+
+  /** A raw call for bodies that are not JSON (upload parts) or responses read as text. */
+  async raw(
+    method: string,
+    path: string,
+    init: { body?: BodyInit; headers?: Record<string, string>; signal?: AbortSignal } = {},
+  ): Promise<Response> {
+    const go = () =>
+      this.fetchFn(`${this.baseUrl}${path}`, {
+        method,
+        credentials: 'include',
+        headers: {
+          ...init.headers,
+          ...(method !== 'GET' && this.csrfToken ? { 'X-CSRF-Token': this.csrfToken } : {}),
+        },
+        body: init.body ?? null,
+        signal: init.signal ?? null,
+      });
+    let res = await go();
+    if (res.status === 401 && (await this.refresh())) res = await go();
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      throw new ApiError(res.status, String(data.error ?? 'request_failed'), data);
+    }
+    return res;
+  }
+
+  /**
+   * POSTs JSON and reads the server-sent events the API streams back (chat answers).
+   * Errors before the stream starts are thrown as ApiError, like any other call.
+   */
+  async stream(
+    path: string,
+    body: unknown,
+    onEvent: (event: string, data: Record<string, unknown>) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const res = await this.raw('POST', path, {
+      body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      ...(signal ? { signal } : {}),
+    });
+    const reader = res.body?.getReader();
+    if (!reader) return;
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let cut;
+      while ((cut = buffer.indexOf('\n\n')) !== -1) {
+        const block = buffer.slice(0, cut);
+        buffer = buffer.slice(cut + 2);
+        const event = /^event: (.*)$/m.exec(block)?.[1];
+        const data = /^data: (.*)$/m.exec(block)?.[1];
+        if (event && data) onEvent(event, JSON.parse(data) as Record<string, unknown>);
+      }
+    }
+  }
 }
 
 export const api = new ApiClient();
@@ -121,6 +189,46 @@ export function errorMessage(err: unknown): string {
       return 'Please complete the check and try again.';
     case 'rate_limited':
       return 'Too many attempts from this network. Please wait a few minutes.';
+    case 'insufficient_credits':
+      return `You have run out of credits (${String(err.body.available ?? 0)} left). Ask your administrator for a top-up.`;
+    case 'too_large':
+      return 'That file is over the 100 MB limit.';
+    case 'unsupported_format':
+      return 'That file type is not supported. Use PDF, DOCX, XLSX, PPTX, TXT, MD or CSV.';
+    case 'too_many_uploads':
+      return 'Three uploads are already in progress. Wait for one to finish.';
+    case 'content_mismatch':
+      return 'The file does not match its extension.';
+    case 'scope_too_large':
+      return 'A chat can cover at most 25 documents. Pick fewer files or a smaller folder.';
+    case 'no_ready_documents':
+      return 'None of the documents in this chat are ready yet.';
+    case 'model_unavailable':
+      return 'That model is not available right now. Pick another one.';
+    case 'proposal_stale':
+      return 'The document changed since this suggestion was made, so it can no longer be applied.';
+    case 'folder_not_empty':
+      return 'Move or delete what is in this folder first.';
+    case 'name_taken':
+      return 'That name is already used here.';
+    case 'document_changed':
+      return 'This document changed since you started (another tab or an accepted AI edit). Copy your changes, reload, and edit the newest version.';
+    case 'no_changes':
+      return 'Nothing changed, so there is nothing to save.';
+    case 'empty_document':
+      return 'The document cannot be empty.';
+    case 'edit_too_large':
+      return 'The text is too large to edit in the browser (5 MB at most).';
+    case 'invalid_text':
+      return 'The text has characters that cannot be saved. Remove them and try again.';
+    case 'not_ready':
+      return 'This document is still being processed. Try again in a moment.';
+    case 'already_current':
+      return 'That version is already the current one.';
+    case 'default_must_stay_enabled':
+      return 'The default model must stay enabled. Make another model the default first.';
+    case 'enable_first':
+      return 'Enable this model before making it the default.';
     case 'invalid_reset_token':
       return 'This reset link has expired or was already used. Ask your administrator for a new one.';
     default:

@@ -12,6 +12,7 @@ import {
   createEncryptedFile,
   getFile,
   markComplete,
+  openChunk,
   readVersionText,
   writeSegments,
 } from '@sealdoc/storage';
@@ -116,7 +117,25 @@ describe('ingest', () => {
       if (format === 'pdf') {
         expect(doc.pageCount).toBe(3);
         expect(doc.processing.ocrPages).toBe(1);
+        // The scanned page was read by the (fake) vision model and filed under its marker.
+        expect(text).toMatch(/<!-- page: 3 -->\s+Text read from a scanned page\./);
       }
+      // Chunks cover the whole text and are stored encrypted, embeddings included.
+      const chunks = await collection(h.t.db, 'documentChunks')
+        .find({ documentId, versionId: version._id })
+        .toArray();
+      expect(chunks.length).toBeGreaterThan(0);
+      for (const c of chunks) {
+        expect(c.embeddingEnc).not.toBeNull();
+        expect(c.embeddingModel).toBe('fake-embedding');
+        // Single letters and digits are not indexed, so the tiny CSV has no tokens.
+        if (format !== 'csv') expect(c.blindIndex.length).toBeGreaterThan(0);
+      }
+      const open = chunks.map((c) => openChunk(dek, c));
+      const joined = open.map((c) => c.text).join('\n');
+      for (const part of expected) if (!part.startsWith('<!--')) expect(joined).toContain(part);
+      expect(open[0]?.embedding?.length).toBe(256);
+      expect(JSON.stringify(chunks)).not.toContain(must(expected.at(-1)));
     });
   }
 

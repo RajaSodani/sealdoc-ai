@@ -12,11 +12,14 @@
     "start": "node --env-file-if-exists=../../.env dist/index.js",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "drill": "tsx --env-file-if-exists=../../.env src/drill.ts"
   },
   "dependencies": {
     "@google-cloud/secret-manager": "^8.1.0",
     "@google-cloud/tasks": "^7.4.0",
+    "@napi-rs/canvas": "^1.2.1",
+    "@sealdoc/ai": "workspace:*",
     "@sealdoc/crypto": "workspace:*",
     "@sealdoc/db": "workspace:*",
     "@sealdoc/ingest": "workspace:*",

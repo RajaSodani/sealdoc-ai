@@ -59,3 +59,65 @@ export async function extractPdf(bytes: Uint8Array): Promise<Extraction> {
     await task.destroy();
   }
 }
+
+/** Most pages rendered for OCR in one call: rendering is memory-hungry. */
+export const MAX_RENDER_BATCH = 8;
+
+/**
+ * Renders the given pages as PNG images, for reading scanned pages with a vision model.
+ * Scale 2 gives about 150 dpi on a letter page: enough for OCR, small enough to send.
+ */
+export async function renderPdfPages(
+  bytes: Uint8Array,
+  pages: number[],
+  scale = 2,
+): Promise<{ page: number; png: Uint8Array }[]> {
+  if (pages.length > MAX_RENDER_BATCH) throw new RangeError('too many pages in one batch');
+  const task = getDocument({
+    data: bytes,
+    disableFontFace: true,
+    useSystemFonts: false,
+    enableXfa: false,
+    stopAtErrors: false,
+    verbosity: 0,
+  });
+  let pdf;
+  try {
+    pdf = await task.promise;
+  } catch (err) {
+    await task.destroy();
+    const name = (err as { name?: string }).name;
+    throw new ExtractionError(name === 'PasswordException' ? 'password_protected' : 'damaged_file');
+  }
+  try {
+    const out: { page: number; png: Uint8Array }[] = [];
+    for (const n of pages) {
+      if (n < 1 || n > pdf.numPages) continue;
+      const page = await pdf.getPage(n);
+      // Cap the size: a huge page size would otherwise allocate a huge canvas.
+      const base = page.getViewport({ scale: 1 });
+      const fit = Math.min(scale, 3000 / Math.max(base.width, base.height));
+      const viewport = page.getViewport({ scale: fit });
+      const factory = (pdf as unknown as { canvasFactory: CanvasFactory }).canvasFactory;
+      const { canvas, context } = factory.create(
+        Math.ceil(viewport.width),
+        Math.ceil(viewport.height),
+      );
+      await page.render({ canvas, canvasContext: context, viewport } as never).promise;
+      out.push({ page: n, png: new Uint8Array(canvas.toBuffer('image/png')) });
+      factory.destroy({ canvas, context });
+      page.cleanup();
+    }
+    return out;
+  } finally {
+    await task.destroy();
+  }
+}
+
+interface CanvasFactory {
+  create(
+    width: number,
+    height: number,
+  ): { canvas: { toBuffer(type: 'image/png'): Buffer }; context: unknown };
+  destroy(entry: { canvas: unknown; context: unknown }): void;
+}

@@ -381,17 +381,17 @@ describe('abuse limits', () => {
     }
   });
 
-  it('grants nothing when SIGNUP_CREDITS is 0', async () => {
-    const free = await startHarness({ env: { SIGNUP_CREDITS: '0' } });
-    try {
-      const res = await request(free.app)
-        .post('/auth/register')
-        .set('Origin', WEB_ORIGIN)
-        .send({ email: uniqueEmail(), password: PASSWORD });
-      expect(res.body.user.credits.balance).toBe(0);
-      expect(await collection(free.t.db, 'creditTransactions').countDocuments({})).toBe(0);
-    } finally {
-      await free.stop();
-    }
+  it('always gives a new account credits, recorded in the ledger', async () => {
+    const res = await request(h.app)
+      .post('/auth/register')
+      .set('Origin', WEB_ORIGIN)
+      .send({ email: uniqueEmail(), password: PASSWORD });
+    expect(res.status).toBe(201);
+    expect(res.body.user.credits.balance).toBeGreaterThan(0);
+    const grant = await collection(h.t.db, 'creditTransactions').findOne({
+      userId: new ObjectId(res.body.user.id as string),
+      type: 'signup_grant',
+    });
+    expect(grant?.amount).toBe(res.body.user.credits.balance);
   });
 });

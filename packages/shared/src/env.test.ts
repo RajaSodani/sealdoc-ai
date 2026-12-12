@@ -14,6 +14,8 @@ const CLOUD_JOBS = {
   JOB_AUTH: 'oidc',
   TASKS_QUEUE: 'projects/p/locations/l/queues/ingest',
   TASKS_INVOKER_SA: 'tasks@p.iam.gserviceaccount.com',
+  AI_PROVIDER: 'openai',
+  OPENAI_API_KEY: 'sk-test-0123456789abcdefghij',
 };
 
 describe('loadServerEnv', () => {
@@ -26,6 +28,12 @@ describe('loadServerEnv', () => {
       MONGODB_DB_NAME: 'sealdoc',
       WEB_ORIGIN: 'http://localhost:3000',
     });
+  });
+
+  it('always gives new accounts credits: 500 by default, never 0', () => {
+    expect(loadServerEnv(LOCAL).SIGNUP_CREDITS).toBe(500);
+    expect(loadServerEnv({ ...LOCAL, SIGNUP_CREDITS: '50' }).SIGNUP_CREDITS).toBe(50);
+    expect(() => loadServerEnv({ ...LOCAL, SIGNUP_CREDITS: '0' })).toThrow(/SIGNUP_CREDITS/);
   });
 
   it('coerces ports from strings', () => {
@@ -105,6 +113,22 @@ describe('loadServerEnv', () => {
     expect(() =>
       loadServerEnv({ ...prod, ...CLOUD_JOBS, WORKER_URL: 'http://worker.internal' }),
     ).toThrow(/WORKER_URL production needs https/);
+  });
+
+  it('production needs a real AI provider with a key', () => {
+    expect(() => loadServerEnv({ ...LOCAL, AI_PROVIDER: 'openai' })).toThrow(/OPENAI_API_KEY/);
+    expect(() =>
+      loadServerEnv({
+        NODE_ENV: 'production',
+        MONGODB_URI: 'mongodb+srv://c.example.net',
+        WEB_ORIGIN: 'https://app.example.com',
+        KEY_PROVIDER: 'secret-manager',
+        MASTER_KEY_SECRET: 'projects/p/secrets/master/versions/latest',
+        ...CLOUD_JOBS,
+        AI_PROVIDER: 'fake',
+      }),
+    ).toThrow(/AI_PROVIDER production needs a real provider/);
+    expect(loadServerEnv(LOCAL).AI_PROVIDER).toBe('fake');
   });
 
   it('the API also needs a long JWT secret', () => {

@@ -14,7 +14,7 @@ export interface SandboxLimits {
 
 export const DEFAULT_LIMITS: SandboxLimits = { timeoutMs: 10 * 60 * 1000, maxMemoryMb: 2048 };
 
-type Reply = { ok: true; result: Extraction } | { ok: false; code: ExtractionErrorCode | null };
+type Reply<T> = { ok: true; result: T } | { ok: false; code: ExtractionErrorCode | null };
 
 // From source (dev and tests) the thread is TypeScript and needs tsx; built, it is a sibling .js file.
 const fromSource = import.meta.url.endsWith('.ts');
@@ -29,10 +29,27 @@ export function extractInSandbox(
   bytes: Uint8Array,
   limits: SandboxLimits = DEFAULT_LIMITS,
 ): Promise<Extraction> {
+  return runInSandbox<Extraction>({ op: 'extract', format }, bytes, limits);
+}
+
+/** Renders PDF pages to PNG images in the sandbox, for OCR. */
+export function renderInSandbox(
+  bytes: Uint8Array,
+  pages: number[],
+  limits: SandboxLimits = { timeoutMs: 2 * 60 * 1000, maxMemoryMb: 2048 },
+): Promise<{ page: number; png: Uint8Array }[]> {
+  return runInSandbox({ op: 'render', pages }, bytes, limits);
+}
+
+function runInSandbox<T>(
+  task: Record<string, unknown>,
+  bytes: Uint8Array,
+  limits: SandboxLimits,
+): Promise<T> {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const worker = new Worker(THREAD_URL, {
-    workerData: { format, bytes: copy },
+    workerData: { ...task, bytes: copy },
     transferList: [copy.buffer],
     env: {},
     execArgv: fromSource ? ['--import', 'tsx'] : [],
@@ -43,7 +60,7 @@ export function extractInSandbox(
     },
   });
 
-  return new Promise<Extraction>((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     let settled = false;
     const finish = (fn: () => void) => {
       if (settled) return;
@@ -56,7 +73,7 @@ export function extractInSandbox(
       finish(() => reject(new PermanentJobError('extraction_timeout')));
     }, limits.timeoutMs);
 
-    worker.once('message', (reply: Reply) => {
+    worker.once('message', (reply: Reply<T>) => {
       finish(() => {
         if (reply.ok) resolve(reply.result);
         else if (reply.code) reject(new ExtractionError(reply.code));

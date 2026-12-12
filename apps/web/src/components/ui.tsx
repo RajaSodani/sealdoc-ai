@@ -29,7 +29,7 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: 'primary' | 'secondary' | 'ghost';
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
   busy?: boolean;
 };
 
@@ -45,6 +45,7 @@ export function Button({
     primary: 'bg-navy text-white hover:bg-navy-dark',
     secondary: 'border border-line bg-card text-ink hover:bg-sunk',
     ghost: 'text-muted hover:bg-sunk hover:text-ink',
+    danger: 'bg-bad text-white hover:bg-bad/90',
   }[variant];
   return (
     <button

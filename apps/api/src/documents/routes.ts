@@ -384,6 +384,17 @@ function asciiFallback(name: string): string {
   return name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
 }
 
+const updateDocument = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    folderId: z.string().nullable().optional(),
+    labelIds: z
+      .array(z.string().regex(/^[0-9a-f]{24}$/))
+      .max(20)
+      .optional(),
+  })
+  .strict();
+
 export function documentRoutes(ctx: AppContext): Router {
   const router = Router();
   router.use(requireAuth(ctx));
@@ -608,6 +619,61 @@ export function documentRoutes(ctx: AppContext): Router {
     } finally {
       wipe(dek);
     }
+  });
+
+  /** Rename, move to a folder (null for the top level), or set labels. */
+  router.patch('/:id', async (req, res) => {
+    const auth = authOf(req);
+    const body = parse(updateDocument, req.body);
+    const id = objectId(req.params.id);
+    const doc = await auth.scope.documents.findOne({ _id: id, deletedAt: null });
+    if (!doc || doc.status === 'uploading') throw new HttpError(404, 'not_found');
+    const keys = await keysFor(ctx, auth.userId);
+    const set: Record<string, unknown> = { updatedAt: new Date() };
+    if (body.title !== undefined) set.titleEnc = encryptDocField(keys, id, 'titleEnc', body.title);
+    if (body.folderId !== undefined) {
+      const folderId = body.folderId === null ? null : objectId(body.folderId);
+      if (folderId && !(await auth.scope.folders.findOne({ _id: folderId }))) {
+        throw new HttpError(404, 'folder_not_found');
+      }
+      set.folderId = folderId;
+    }
+    if (body.labelIds !== undefined) {
+      const user = await auth.scope.self.get({ projection: { labels: 1 } });
+      const known = new Set(user?.labels.map((l) => l._id.toHexString()));
+      if (!body.labelIds.every((l) => known.has(l))) throw new HttpError(404, 'label_not_found');
+      set.labelIds = [...new Set(body.labelIds)].map((l) => new ObjectId(l));
+    }
+    const updated = await auth.scope.documents.findOneAndUpdate(
+      { _id: id, deletedAt: null },
+      { $set: set },
+    );
+    if (!updated) throw new HttpError(404, 'not_found');
+    res.json({ document: documentView(keys, updated) });
+  });
+
+  /**
+   * Deletes a document: hidden at once, and purged for good (data and key) after
+   * PURGE_AFTER_DAYS by the nightly job.
+   */
+  router.delete('/:id', async (req, res) => {
+    const auth = authOf(req);
+    const id = objectId(req.params.id);
+    const now = new Date();
+    const purgeAfter = new Date(now.getTime() + ctx.env.PURGE_AFTER_DAYS * 24 * 60 * 60 * 1000);
+    const doc = await auth.scope.documents.findOneAndUpdate(
+      { _id: id, deletedAt: null, status: { $ne: 'uploading' } },
+      { $set: { deletedAt: now, purgeAfter, updatedAt: now } },
+    );
+    if (!doc) throw new HttpError(404, 'not_found');
+    await audit(ctx, req, {
+      action: 'document.deleted',
+      actorId: auth.userId,
+      targetType: 'document',
+      targetId: id.toHexString(),
+      meta: { purgeAfter },
+    });
+    res.status(200).json({ deleted: true, purgeAfter });
   });
 
   return router;

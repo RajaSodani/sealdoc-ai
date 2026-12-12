@@ -89,3 +89,58 @@
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
+
+/* Rendered Markdown: documents and chat answers. */
+.prose-sealdoc {
+  overflow-wrap: anywhere;
+}
+.prose-sealdoc > * + * {
+  margin-top: 0.75em;
+}
+.prose-sealdoc h1 {
+  font-size: 24px;
+}
+.prose-sealdoc h2 {
+  font-size: 20px;
+}
+.prose-sealdoc h3 {
+  font-size: 17px;
+}
+.prose-sealdoc ul {
+  list-style: disc;
+  padding-left: 1.4em;
+}
+.prose-sealdoc ol {
+  list-style: decimal;
+  padding-left: 1.4em;
+}
+.prose-sealdoc blockquote {
+  border-left: 3px solid var(--color-line);
+  padding-left: 0.9em;
+  color: var(--color-muted);
+}
+.prose-sealdoc table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.prose-sealdoc th,
+.prose-sealdoc td {
+  border: 1px solid var(--color-line);
+  padding: 4px 8px;
+  text-align: left;
+}
+.prose-sealdoc th {
+  background: var(--color-sunk);
+}
+.prose-sealdoc code {
+  background: var(--color-sunk);
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 0.92em;
+}
+.prose-sealdoc a {
+  color: var(--color-navy);
+  text-decoration: underline;
+}

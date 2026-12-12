@@ -1,4 +1,5 @@
 import { createHmac, hkdfSync } from 'node:crypto';
+import { AiProviders } from '@sealdoc/ai';
 import { KeyCache, keyProviderFromEnv, openUserKey, type KeyProvider } from '@sealdoc/crypto';
 import { collection, type MongoConnection, type ObjectId } from '@sealdoc/db';
 import { queueFromEnv, type JobQueue } from '@sealdoc/jobs';
@@ -24,6 +25,8 @@ export interface AppContext {
   log: Logger;
   /** Background jobs: Cloud Tasks in the cloud, straight to the worker locally. */
   jobs: JobQueue;
+  /** Chat models and query embeddings. */
+  ai: AiProviders;
   /** HMAC keys derived from JWT_SECRET, one per purpose. */
   secrets: { access: Uint8Array; csrf: Buffer; ip: Buffer };
 }
@@ -35,7 +38,7 @@ function derive(secret: string, purpose: string): Buffer {
 export function createContext(
   env: ApiEnv,
   mongo: MongoConnection,
-  overrides: Partial<Pick<AppContext, 'keys' | 'captcha' | 'limits' | 'log' | 'jobs'>> = {},
+  overrides: Partial<Pick<AppContext, 'keys' | 'captcha' | 'limits' | 'log' | 'jobs' | 'ai'>> = {},
 ): AppContext {
   const log =
     overrides.log ?? createLogger('api', env.NODE_ENV === 'test' ? 'error' : env.LOG_LEVEL);
@@ -50,6 +53,7 @@ export function createContext(
       queueFromEnv(env, (err) => {
         log.warn('job delivery failed', { type: err instanceof Error ? err.name : typeof err });
       }),
+    ai: overrides.ai ?? new AiProviders(env),
     captcha: overrides.captcha ?? captchaFromEnv(env),
     limits: overrides.limits ?? {
       registerPerHour: env.RATE_LIMIT_REGISTER_PER_HOUR,

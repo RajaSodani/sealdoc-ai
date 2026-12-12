@@ -1,4 +1,5 @@
 import type { Db, Document, IndexDescription } from 'mongodb';
+import { seedModels } from './models';
 import type {
   AiModelDoc,
   AuditLogDoc,
@@ -111,7 +112,7 @@ export const INDEXES: Record<CollectionName, IndexDescription[]> = {
     { key: { userId: 1, createdAt: -1 }, name: 'statement' },
     { key: { idempotencyKey: 1 }, name: 'idempotencyKey_unique', unique: true },
   ],
-  aiModels: [],
+  aiModels: [{ key: { enabled: 1 }, name: 'enabled' }],
   auditLogs: [
     { key: { actorId: 1, createdAt: -1 }, name: 'actor_recent' },
     { key: { createdAt: 1 }, name: 'createdAt_ttl', expireAfterSeconds: ONE_YEAR_SECONDS },
@@ -167,4 +168,5 @@ export async function ensureIndexes(db: Db): Promise<void> {
   }
   await db.collection(`${DOCUMENT_FILES_BUCKET}.files`).createIndexes(FILE_INDEXES);
   await db.collection(`${DOCUMENT_FILES_BUCKET}.chunks`).createIndexes(CHUNK_INDEXES);
+  await seedModels(db);
 }

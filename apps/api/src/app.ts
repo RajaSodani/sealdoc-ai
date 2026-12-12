@@ -9,6 +9,10 @@ import { originCheck } from './auth/middleware';
 import { authRoutes } from './auth/routes';
 import type { AppContext } from './context';
 import { errorHandler, notFound, requestLog } from './http/errors';
+import { modelRoutes } from './credits/routes';
+import { libraryRoutes } from './library/routes';
+import { chatRoutes } from './chat/routes';
+import { versionRoutes } from './documents/versions';
 import { meRoutes } from './me/routes';
 import { documentRoutes, uploadRoutes } from './documents/routes';
 
@@ -53,7 +57,7 @@ export function createApp({ ctx, db = ctx?.mongo.db }: AppDeps = {}): Express {
           done(null, origin === ctx.env.WEB_ORIGIN);
         },
         credentials: true,
-        allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-Part-SHA256'],
+        allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-Part-SHA256', 'If-Match'],
         exposedHeaders: ['X-Version-Id', 'X-Version-No'],
         maxAge: 600,
       }),
@@ -64,8 +68,12 @@ export function createApp({ ctx, db = ctx?.mongo.db }: AppDeps = {}): Express {
     app.use('/auth', authRoutes(ctx));
     app.use('/me', meRoutes(ctx));
     app.use('/admin', adminRoutes(ctx));
+    app.use('/models', modelRoutes(ctx));
+    app.use('/library', libraryRoutes(ctx));
     app.use('/uploads', uploadRoutes(ctx));
     app.use('/documents', documentRoutes(ctx));
+    app.use('/documents', versionRoutes(ctx));
+    app.use('/conversations', chatRoutes(ctx));
   }
 
   app.use(notFound);

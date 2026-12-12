@@ -1,3 +1,4 @@
+import { AiProviders } from '@sealdoc/ai';
 import { KeyCache, keyProviderFromEnv, openUserKey, type KeyProvider } from '@sealdoc/crypto';
 import { collection, type MongoConnection, type ObjectId } from '@sealdoc/db';
 import { authenticatorFromEnv, type JobAuthenticator } from '@sealdoc/jobs';
@@ -11,6 +12,8 @@ export interface WorkerContext {
   userKeys: KeyCache;
   log: Logger;
   jobAuth: JobAuthenticator;
+  /** Embeddings and scanned-page reading. */
+  ai: AiProviders;
   /** What an ingest job does. Tests swap it to force failures. */
   ingest: IngestHandler;
 }
@@ -18,7 +21,7 @@ export interface WorkerContext {
 export function createWorkerContext(
   env: ServerEnv,
   mongo: MongoConnection,
-  overrides: Partial<Pick<WorkerContext, 'keys' | 'log' | 'jobAuth' | 'ingest'>> = {},
+  overrides: Partial<Pick<WorkerContext, 'keys' | 'log' | 'jobAuth' | 'ingest' | 'ai'>> = {},
 ): WorkerContext {
   return {
     env,
@@ -27,6 +30,7 @@ export function createWorkerContext(
     userKeys: new KeyCache(),
     log: overrides.log ?? createLogger('worker', env.NODE_ENV === 'test' ? 'error' : env.LOG_LEVEL),
     jobAuth: overrides.jobAuth ?? authenticatorFromEnv(env),
+    ai: overrides.ai ?? new AiProviders(env),
     ingest: overrides.ingest ?? ingestDocument,
   };
 }

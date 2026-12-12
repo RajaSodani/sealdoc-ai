@@ -6,6 +6,9 @@ import type { ExtractFormat, Extraction } from './types';
 import { extractXlsx } from './xlsx';
 
 export * from './types';
+export * from './chunk';
+export { fillPages } from './pages';
+export { MAX_RENDER_BATCH, renderPdfPages } from './pdf';
 export { parseCsv } from './text';
 export { ZIP_LIMITS } from './zip';
 

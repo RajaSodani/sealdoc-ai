@@ -13,6 +13,9 @@ export const ENCRYPTION_SEGMENT_BYTES = 1024 * 1024;
 /** Most documents one chat can cover, whether chosen one by one or through a folder. */
 export const CHAT_SCOPE_MAX_DOCUMENTS = 25;
 
+/** Largest document text (UTF-8 bytes) that can be edited by hand in the browser. */
+export const MAX_EDIT_BYTES = 5 * 1024 * 1024;
+
 /** Days a soft-deleted document is kept before it is purged. */
 export const PURGE_AFTER_DAYS = 30;
 

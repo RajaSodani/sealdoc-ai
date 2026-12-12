@@ -62,7 +62,16 @@ openssl rand -base64 48 | gcloud secrets create sealdoc-jwt-secret --data-file=-
 
 # The Atlas connection string (mongodb+srv://...). Type it at the prompt, then Ctrl-D.
 gcloud secrets create sealdoc-mongodb-uri --data-file=-
+
+# OpenAI API key (chat, embeddings and reading scanned pages). Paste it, then Ctrl-D.
+gcloud secrets create sealdoc-openai-key --data-file=-
+
+# Optional: an Anthropic key adds Claude models to the model picker. Paste it, then Ctrl-D.
+# Then set the GitHub variable ANTHROPIC_ENABLED=true so the API deploy mounts it.
+gcloud secrets create sealdoc-anthropic-key --data-file=-
 ```
+
+Never paste these keys into chat, a document or the repository: only into the prompt above.
 
 To rotate the master key, add a new version. Keys wrapped by older versions still open,
 because each wrapped key records the exact version it used. Do not destroy old versions.
@@ -86,6 +95,13 @@ for s in sealdoc-master-key sealdoc-mongodb-uri; do
   done
 done
 gcloud secrets add-iam-policy-binding sealdoc-jwt-secret --member="serviceAccount:$API_SA" \
+  --role=roles/secretmanager.secretAccessor
+for sa in $API_SA $WORKER_SA; do
+  gcloud secrets add-iam-policy-binding sealdoc-openai-key --member="serviceAccount:$sa" \
+    --role=roles/secretmanager.secretAccessor
+done
+# Only if you created the Anthropic key:
+gcloud secrets add-iam-policy-binding sealdoc-anthropic-key --member="serviceAccount:$API_SA" \
   --role=roles/secretmanager.secretAccessor
 
 # Deploy: push images, deploy Cloud Run, act as the two runtime accounts.
@@ -125,6 +141,28 @@ After the first deploy creates the worker service, allow only `sealdoc-tasks` to
 gcloud run services add-iam-policy-binding sealdoc-worker --region="$REGION" \
   --member="serviceAccount:$TASKS_SA" --role=roles/run.invoker
 ```
+
+## 5c. Nightly purge (Cloud Scheduler)
+
+Deleted documents are hidden at once and erased for good after `PURGE_AFTER_DAYS` (30):
+chunks, versions, the original file and the document's wrapped key. Cloud Scheduler calls
+the worker's `/jobs/purge` every night, with an OIDC token signed as `sealdoc-tasks`, the
+same account the worker already trusts.
+
+```bash
+gcloud services enable cloudscheduler.googleapis.com
+WORKER_URL=$(gcloud run services describe sealdoc-worker --region="$REGION" --format='value(status.url)')
+
+gcloud scheduler jobs create http sealdoc-purge --location="$REGION" \
+  --schedule="17 3 * * *" --time-zone="Etc/UTC" \
+  --uri="$WORKER_URL/jobs/purge" --http-method=POST \
+  --headers="Content-Type=application/json" --message-body='{}' \
+  --oidc-service-account-email="$TASKS_SA" --oidc-token-audience="$WORKER_URL" \
+  --attempt-deadline=30m
+```
+
+Run it once by hand to check: `gcloud scheduler jobs run sealdoc-purge --location="$REGION"`,
+then look for `purge finished` in the worker's logs.
 
 ## 6. Workload Identity Federation
 
@@ -188,6 +226,7 @@ is secret):
 | `GCP_NETWORK`                       | `sealdoc`                                                                |
 | `GCP_SUBNET`                        | `sealdoc-run`                                                            |
 | `STAGING_WEB_ORIGIN`                | `https://staging.example.com`                                            |
+| `ANTHROPIC_ENABLED`                 | `true` once the `sealdoc-anthropic-key` secret exists (optional)         |
 
 `GCP_PROJECT_ID` goes in as a repository variable too, since the workflow checks it to
 decide whether to run.
