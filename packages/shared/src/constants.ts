@@ -22,3 +22,9 @@ export const DEFAULT_MODEL = 'gpt-6-luna';
 /** File formats accepted in phase 1. */
 export const SUPPORTED_FORMATS = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'csv'] as const;
 export type SupportedFormat = (typeof SUPPORTED_FORMATS)[number];
+
+/**
+ * The master key in .env.example, for local development only.
+ * The API and worker refuse to start in production with it.
+ */
+export const EXAMPLE_MASTER_KEY = 'ZGV2LW9ubHktbWFzdGVyLWtleS1kby1ub3QtdXNlISE=';

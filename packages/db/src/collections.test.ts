@@ -114,3 +114,13 @@ describe('constraints', () => {
     await expect(t.db.collection('documents').insertOne(bad)).rejects.toMatchObject({ code: 121 });
   });
 });
+
+describe('assertReplicaSet', () => {
+  it('accepts the replica set the tests run on', async () => {
+    const { assertReplicaSet } = await import('./client');
+    const { startTestDb } = await import('./test-helpers');
+    const t = await startTestDb();
+    await expect(assertReplicaSet(t.db)).resolves.toBeUndefined();
+    await t.stop();
+  });
+});

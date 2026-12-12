@@ -1,0 +1,90 @@
+name: Deploy staging
+
+# Builds the API and worker images and deploys them to Cloud Run. The web app deploys
+# itself through Firebase App Hosting when main changes. One-time setup, the GitHub
+# variables below included, is in docs/deploy-staging.md. Until GCP_PROJECT_ID is set
+# this workflow skips.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # Workload Identity Federation: no service account keys in GitHub
+
+env:
+  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+  REGION: ${{ vars.GCP_REGION }}
+  REPOSITORY: ${{ vars.GCP_ARTIFACT_REPOSITORY }}
+  # Cloud Run's fixed address form: https://SERVICE-PROJECT_NUMBER.REGION.run.app
+  WORKER_URL: https://sealdoc-worker-${{ vars.GCP_PROJECT_NUMBER }}.${{ vars.GCP_REGION }}.run.app
+  TASKS_INVOKER_SA: ${{ vars.GCP_TASKS_INVOKER_SERVICE_ACCOUNT }}
+
+jobs:
+  deploy:
+    if: ${{ vars.GCP_PROJECT_ID != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: staging
+    strategy:
+      fail-fast: true
+      # The worker first: the API queues jobs to it.
+      max-parallel: 1
+      matrix:
+        app: [worker, api]
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and push image
+        run: |
+          IMAGE="$REGION-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/sealdoc-${{ matrix.app }}:$GITHUB_SHA"
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build --build-arg APP=${{ matrix.app }} -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Deploy API
+        if: matrix.app == 'api'
+        run: |
+          gcloud run deploy sealdoc-api \
+            --image "$IMAGE" \
+            --region "$REGION" \
+            --service-account "${{ vars.GCP_API_SERVICE_ACCOUNT }}" \
+            --allow-unauthenticated \
+            --timeout 3600 \
+            --cpu 1 --memory 1Gi --concurrency 40 \
+            --min-instances 0 --max-instances 4 \
+            --network "${{ vars.GCP_NETWORK }}" --subnet "${{ vars.GCP_SUBNET }}" \
+            --vpc-egress all-traffic \
+            --set-env-vars "NODE_ENV=production,LOG_LEVEL=info,TRUST_PROXY=1,WEB_ORIGIN=${{ vars.STAGING_WEB_ORIGIN }},MONGODB_DB_NAME=sealdoc_staging,KEY_PROVIDER=secret-manager,MASTER_KEY_SECRET=projects/$PROJECT_ID/secrets/sealdoc-master-key/versions/latest,WORKER_URL=$WORKER_URL,JOB_QUEUE=cloud-tasks,JOB_AUTH=oidc,TASKS_QUEUE=projects/$PROJECT_ID/locations/$REGION/queues/sealdoc-ingest,TASKS_INVOKER_SA=$TASKS_INVOKER_SA" \
+            --set-secrets "MONGODB_URI=sealdoc-mongodb-uri:latest,JWT_SECRET=sealdoc-jwt-secret:latest"
+
+      - name: Deploy worker
+        if: matrix.app == 'worker'
+        run: |
+          gcloud run deploy sealdoc-worker \
+            --image "$IMAGE" \
+            --region "$REGION" \
+            --service-account "${{ vars.GCP_WORKER_SERVICE_ACCOUNT }}" \
+            --no-allow-unauthenticated \
+            --timeout 3600 \
+            --cpu 2 --memory 4Gi --concurrency 2 \
+            --min-instances 0 --max-instances 4 \
+            --network "${{ vars.GCP_NETWORK }}" --subnet "${{ vars.GCP_SUBNET }}" \
+            --vpc-egress all-traffic \
+            --set-env-vars "NODE_ENV=production,LOG_LEVEL=info,WEB_ORIGIN=${{ vars.STAGING_WEB_ORIGIN }},MONGODB_DB_NAME=sealdoc_staging,KEY_PROVIDER=secret-manager,MASTER_KEY_SECRET=projects/$PROJECT_ID/secrets/sealdoc-master-key/versions/latest,WORKER_URL=$WORKER_URL,JOB_QUEUE=cloud-tasks,JOB_AUTH=oidc,TASKS_QUEUE=projects/$PROJECT_ID/locations/$REGION/queues/sealdoc-ingest,TASKS_INVOKER_SA=$TASKS_INVOKER_SA" \
+            --set-secrets "MONGODB_URI=sealdoc-mongodb-uri:latest"

@@ -1,5 +1,6 @@
 import type {
   AggregateOptions,
+  ClientSession,
   Collection,
   CountDocumentsOptions,
   Db,
@@ -102,19 +103,19 @@ export class UserScopedCollection<T extends Owned & Document> {
     return this.coll.countDocuments(this.scope(filter), options);
   }
 
-  insertOne(row: NewRow<T>): Promise<InsertOneResult<T>> {
-    return this.coll.insertOne({
-      ...row,
-      userId: this.userId,
-    } as unknown as OptionalUnlessRequiredId<T>);
+  insertOne(row: NewRow<T>, session?: ClientSession): Promise<InsertOneResult<T>> {
+    return this.coll.insertOne(
+      { ...row, userId: this.userId } as unknown as OptionalUnlessRequiredId<T>,
+      session ? { session } : {},
+    );
   }
 
-  async insertMany(rows: NewRow<T>[]): Promise<ObjectId[]> {
+  async insertMany(rows: NewRow<T>[], session?: ClientSession): Promise<ObjectId[]> {
     if (rows.length === 0) return [];
     const stamped = rows.map(
       (row) => ({ ...row, userId: this.userId }) as unknown as OptionalUnlessRequiredId<T>,
     );
-    const result = await this.coll.insertMany(stamped);
+    const result = await this.coll.insertMany(stamped, session ? { session } : {});
     return Object.values(result.insertedIds) as ObjectId[];
   }
 
@@ -138,21 +139,26 @@ export class UserScopedCollection<T extends Owned & Document> {
     return this.coll.updateMany(this.scope(filter), update, { ...options, upsert: false });
   }
 
-  findOneAndUpdate(filter: Filter<T>, update: UpdateFilter<T>): Promise<WithId<T> | null> {
+  findOneAndUpdate(
+    filter: Filter<T>,
+    update: UpdateFilter<T>,
+    session?: ClientSession,
+  ): Promise<WithId<T> | null> {
     assertUpdateKeepsOwner(update as UpdateFilter<Document>);
     assertSafeFilter(update);
     return this.coll.findOneAndUpdate(this.scope(filter), update, {
       returnDocument: 'after',
       upsert: false,
+      ...(session ? { session } : {}),
     });
   }
 
-  deleteOne(filter: Filter<T>): Promise<DeleteResult> {
-    return this.coll.deleteOne(this.scope(filter));
+  deleteOne(filter: Filter<T>, session?: ClientSession): Promise<DeleteResult> {
+    return this.coll.deleteOne(this.scope(filter), session ? { session } : {});
   }
 
-  deleteMany(filter: Filter<T>): Promise<DeleteResult> {
-    return this.coll.deleteMany(this.scope(filter));
+  deleteMany(filter: Filter<T>, session?: ClientSession): Promise<DeleteResult> {
+    return this.coll.deleteMany(this.scope(filter), session ? { session } : {});
   }
 
   /** Aggregation that always starts by matching this user's rows and never leaves the collection. */
@@ -178,10 +184,10 @@ export class SelfRecord {
     return this.coll.findOne({ _id: this.userId }, options);
   }
 
-  update(update: UpdateFilter<UserDoc>): Promise<UpdateResult<UserDoc>> {
+  update(update: UpdateFilter<UserDoc>, session?: ClientSession): Promise<UpdateResult<UserDoc>> {
     if (Array.isArray(update)) throw new ScopeViolationError('pipeline updates are not allowed');
     assertSafeFilter(update);
-    return this.coll.updateOne({ _id: this.userId }, update);
+    return this.coll.updateOne({ _id: this.userId }, update, session ? { session } : {});
   }
 }
 

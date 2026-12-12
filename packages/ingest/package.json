@@ -1,0 +1,33 @@
+{
+  "name": "@sealdoc/ingest",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./samples": "./src/samples.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "fflate": "^0.8.4",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^6.5.438",
+    "turndown": "^7.2.5"
+  },
+  "devDependencies": {
+    "@sealdoc/config": "workspace:*",
+    "@types/node": "^22.20.8",
+    "@types/turndown": "^5.0.6",
+    "docx": "^9.16.2",
+    "eslint": "^9.39.5",
+    "pdf-lib": "^1.17.1",
+    "pptxgenjs": "^4.0.1",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

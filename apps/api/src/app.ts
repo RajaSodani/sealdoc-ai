@@ -1,36 +1,74 @@
 import { pingDb, type Db } from '@sealdoc/db';
 import { healthResponse } from '@sealdoc/shared';
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
+import { adminRoutes } from './admin/routes';
+import { originCheck } from './auth/middleware';
+import { authRoutes } from './auth/routes';
+import type { AppContext } from './context';
+import { errorHandler, notFound, requestLog } from './http/errors';
+import { meRoutes } from './me/routes';
+import { documentRoutes, uploadRoutes } from './documents/routes';
 
 const VERSION = process.env.npm_package_version ?? '0.0.0';
 
 export interface AppDeps {
-  /** Omitted in tests that do not need a database. */
+  /** Omitted in tests that only check health. */
+  ctx?: AppContext;
+  /** Database for readiness when no full context is given. */
   db?: Db;
 }
 
 /** API: auth, uploads, documents, chat and admin routes. */
-export function createApp({ db }: AppDeps = {}): Express {
+export function createApp({ ctx, db = ctx?.mongo.db }: AppDeps = {}): Express {
   const app = express();
   app.disable('x-powered-by');
-  app.use(helmet());
-  app.use(express.json({ limit: '1mb' }));
+  if (ctx?.env.TRUST_PROXY) app.set('trust proxy', ctx.env.TRUST_PROXY);
+  if (ctx) app.use(requestLog(ctx.log));
+  app.use(
+    helmet({
+      // JSON only: nothing here should ever be rendered or framed.
+      contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
+      crossOriginResourcePolicy: { policy: 'same-site' },
+      strictTransportSecurity: { maxAge: 63_072_000, includeSubDomains: true, preload: true },
+    }),
+  );
 
-  // Liveness: the process is up.
   app.get('/health', (_req, res) => {
     res.json(healthResponse('api', VERSION));
   });
 
-  // Readiness: the process can reach MongoDB. Cloud Run sends traffic only when this is 200.
   app.get('/ready', async (_req, res) => {
     const ok = db ? await pingDb(db) : false;
     res.status(ok ? 200 : 503).json({ status: ok ? 'ready' : 'unavailable' });
   });
 
-  app.use((_req, res) => {
-    res.status(404).json({ error: 'not_found' });
-  });
+  if (ctx) {
+    app.use(
+      cors({
+        // Only the web app's origin gets CORS headers; every other origin gets none.
+        origin: (origin, done) => {
+          done(null, origin === ctx.env.WEB_ORIGIN);
+        },
+        credentials: true,
+        allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-Part-SHA256'],
+        exposedHeaders: ['X-Version-Id', 'X-Version-No'],
+        maxAge: 600,
+      }),
+    );
+    app.use(cookieParser());
+    app.use(originCheck(ctx));
+    app.use(express.json({ limit: '1mb' }));
+    app.use('/auth', authRoutes(ctx));
+    app.use('/me', meRoutes(ctx));
+    app.use('/admin', adminRoutes(ctx));
+    app.use('/uploads', uploadRoutes(ctx));
+    app.use('/documents', documentRoutes(ctx));
+  }
 
+  app.use(notFound);
+  app.use(errorHandler(ctx?.log, ctx?.env.NODE_ENV === 'development'));
   return app;
 }

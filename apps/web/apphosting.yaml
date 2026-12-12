@@ -1,0 +1,23 @@
+# Firebase App Hosting settings for the web app. In the Firebase console, set the
+# app root directory to apps/web and the live branch to main.
+runConfig:
+  minInstances: 0
+  maxInstances: 4
+  concurrency: 80
+  cpu: 1
+  memoryMiB: 512
+
+env:
+  # The API's public address. It must be on the same site as the web app (for example
+  # app.staging.example.com and api.staging.example.com), because the session cookies
+  # are SameSite=Strict. See docs/deploy-staging.md.
+  - variable: NEXT_PUBLIC_API_URL
+    value: https://api.staging.example.com
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_TELEMETRY_DISABLED
+    value: '1'
+    availability:
+      - BUILD
+      - RUNTIME

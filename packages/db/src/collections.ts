@@ -85,6 +85,11 @@ export const INDEXES: Record<CollectionName, IndexDescription[]> = {
       name: 'purge_due',
       partialFilterExpression: { deletedAt: { $type: 'date' } },
     },
+    {
+      key: { createdAt: 1 },
+      name: 'unfinished_uploads',
+      partialFilterExpression: { status: 'uploading' },
+    },
   ],
   documentVersions: [
     { key: { documentId: 1, versionNo: 1 }, name: 'document_versionNo_unique', unique: true },
@@ -116,6 +121,12 @@ export const INDEXES: Record<CollectionName, IndexDescription[]> = {
 /** GridFS indexes beyond the driver's own: owner lookup and unfinished-upload cleanup. */
 const FILE_INDEXES: IndexDescription[] = [
   { key: { 'metadata.userId': 1 }, name: 'metadata_userId' },
+  { key: { 'metadata.complete': 1, uploadDate: 1 }, name: 'unfinished' },
+];
+
+/** Encrypted segments are written straight into chunks, so this index is ours to create. */
+const CHUNK_INDEXES: IndexDescription[] = [
+  { key: { files_id: 1, n: 1 }, name: 'files_id_1_n_1', unique: true },
 ];
 
 /**
@@ -155,4 +166,5 @@ export async function ensureIndexes(db: Db): Promise<void> {
     if (indexes.length > 0) await db.collection(COLLECTIONS[name]).createIndexes(indexes);
   }
   await db.collection(`${DOCUMENT_FILES_BUCKET}.files`).createIndexes(FILE_INDEXES);
+  await db.collection(`${DOCUMENT_FILES_BUCKET}.chunks`).createIndexes(CHUNK_INDEXES);
 }

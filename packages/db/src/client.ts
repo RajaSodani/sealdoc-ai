@@ -49,3 +49,22 @@ export function documentFilesBucket(db: Db): GridFSBucket {
     chunkSizeBytes: 1024 * 1024,
   });
 }
+
+/** Thrown at startup when MongoDB cannot run transactions or change streams. */
+export class NotReplicaSetError extends Error {
+  constructor() {
+    super(
+      'MongoDB is not a replica set, so transactions and live updates cannot work. ' +
+        'Locally, stop any other MongoDB on port 27017 and run `pnpm db:up`; ' +
+        'MONGODB_URI must include replicaSet=rs0 (see .env.example).',
+    );
+    this.name = 'NotReplicaSetError';
+  }
+}
+
+/** Refuses a standalone server: sign-up uses transactions and progress uses change streams. */
+export async function assertReplicaSet(db: Db): Promise<void> {
+  const hello = (await db.admin().command({ hello: 1 })) as { setName?: string; msg?: string };
+  // Atlas and replica sets report setName; mongos (sharded) reports msg 'isdbgrid'.
+  if (!hello.setName && hello.msg !== 'isdbgrid') throw new NotReplicaSetError();
+}

@@ -30,3 +30,22 @@ describe('api app', () => {
     expect(res.body).toEqual({ error: 'not_found' });
   });
 });
+
+describe('describeError', () => {
+  it('keeps MongoDB codes always, and messages only when detailed', async () => {
+    const { describeError } = await import('./http/errors');
+    const err = Object.assign(new Error('E11000 dup key: { email: "a@b.c" }'), {
+      name: 'MongoServerError',
+      code: 11000,
+      codeName: 'DuplicateKey',
+    });
+    const brief = describeError(err, false);
+    expect(brief).toMatchObject({
+      type: 'MongoServerError',
+      code: 11000,
+      codeName: 'DuplicateKey',
+    });
+    expect(JSON.stringify(brief)).not.toContain('a@b.c');
+    expect(describeError(err, true).detail).toContain('E11000');
+  });
+});

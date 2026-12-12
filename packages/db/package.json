@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./src/test-helpers.ts",
+    "./vitest-setup": "./vitest.setup.ts"
   },
   "scripts": {
     "lint": "eslint .",

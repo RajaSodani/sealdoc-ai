@@ -1,0 +1,26 @@
+{
+  "name": "@sealdoc/jobs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@google-cloud/tasks": "^7.4.0",
+    "@sealdoc/shared": "workspace:*",
+    "google-auth-library": "^11.4.0"
+  },
+  "devDependencies": {
+    "@sealdoc/config": "workspace:*",
+    "@types/node": "^22.20.8",
+    "eslint": "^9.39.5",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

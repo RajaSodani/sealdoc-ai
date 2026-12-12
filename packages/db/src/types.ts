@@ -1,5 +1,8 @@
 import type { Binary, ObjectId } from 'mongodb';
 
+/** Bytes as written (Buffer) or as read back (BSON Binary). */
+export type Bytes = Binary | Uint8Array;
+
 /**
  * An encrypted value as stored in MongoDB. Fields whose names end in `Enc` hold one of these.
  * Produced and read by the crypto package (part 3); the database never sees plaintext.
@@ -10,10 +13,10 @@ export interface EncryptedField {
   /** Version of the key that encrypted it, so keys can rotate. */
   keyVersion: number;
   /** 12-byte AES-GCM nonce. */
-  iv: Binary;
-  ct: Binary;
+  iv: Bytes;
+  ct: Bytes;
   /** 16-byte AES-GCM authentication tag. */
-  tag: Binary;
+  tag: Bytes;
 }
 
 export type DocumentFormat = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'txt' | 'md' | 'csv';
@@ -39,7 +42,7 @@ export interface UserDoc {
   status: 'active' | 'suspended';
   /** Cached balance; creditTransactions is the source of truth. */
   credits: { balance: number; reserved: number };
-  keys: { wrappedUserKey: Binary; kekId: string; keyVersion: number };
+  keys: { wrappedUserKey: Bytes; kekId: string; keyVersion: number };
   labels: Label[];
   security: {
     failedLogins: number;
@@ -105,7 +108,7 @@ export interface DocumentDoc {
     attempts: number;
   };
   encryption: {
-    wrappedDek: Binary;
+    wrappedDek: Bytes;
     alg: 'AES-256-GCM';
     segmentBytes: number;
     keyVersion: number;

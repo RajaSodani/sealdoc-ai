@@ -5,6 +5,18 @@ import { ensureIndexes } from './collections';
 import type { DocumentDoc, EncryptedField } from './types';
 import type { NewRow } from './scoped';
 
+declare module 'vitest' {
+  export interface ProvidedContext {
+    mongoUri: string;
+  }
+}
+
+/** Returns the value or fails the test: keeps tests free of non-null assertions. */
+export function must<T>(value: T | null | undefined, what = 'value'): T {
+  if (value === null || value === undefined) throw new Error(`expected ${what}`);
+  return value;
+}
+
 export interface TestDb {
   db: Db;
   conn: MongoConnection;

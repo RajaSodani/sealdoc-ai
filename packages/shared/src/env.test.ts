@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { EnvError, loadServerEnv } from './env';
+import { EXAMPLE_MASTER_KEY } from './constants';
+import { EnvError, loadApiEnv, loadServerEnv } from './env';
 
-const LOCAL = { MONGODB_URI: 'mongodb://localhost:27017/?replicaSet=rs0' };
+const LOCAL = {
+  MONGODB_URI: 'mongodb://localhost:27017/?replicaSet=rs0',
+  MASTER_KEY: EXAMPLE_MASTER_KEY,
+  WORKER_SECRET: 'local-worker-secret-local-worker-secret',
+};
+
+const CLOUD_JOBS = {
+  WORKER_URL: 'https://worker.example.run.app',
+  JOB_QUEUE: 'cloud-tasks',
+  JOB_AUTH: 'oidc',
+  TASKS_QUEUE: 'projects/p/locations/l/queues/ingest',
+  TASKS_INVOKER_SA: 'tasks@p.iam.gserviceaccount.com',
+};
 
 describe('loadServerEnv', () => {
   it('applies defaults for a minimal local setup', () => {
@@ -49,7 +62,54 @@ describe('loadServerEnv', () => {
       NODE_ENV: 'production',
       MONGODB_URI: 'mongodb+srv://cluster0.example.mongodb.net',
       WEB_ORIGIN: 'https://app.sealdoc.ai',
+      KEY_PROVIDER: 'secret-manager',
+      MASTER_KEY_SECRET: 'projects/p/secrets/master/versions/latest',
+      ...CLOUD_JOBS,
     });
     expect(env.NODE_ENV).toBe('production');
+  });
+
+  it('refuses the example master key in production', () => {
+    expect(() =>
+      loadServerEnv({
+        ...LOCAL,
+        NODE_ENV: 'production',
+        MONGODB_URI: 'mongodb+srv://c.example.net',
+        WEB_ORIGIN: 'https://app.example.com',
+      }),
+    ).toThrow(/MASTER_KEY is the example key/);
+  });
+
+  it('requires the settings each choice depends on', () => {
+    expect(() => loadServerEnv({ MONGODB_URI: LOCAL.MONGODB_URI })).toThrow(
+      /MASTER_KEY is required/,
+    );
+    expect(() => loadServerEnv({ ...LOCAL, CAPTCHA_PROVIDER: 'turnstile' })).toThrow(
+      /TURNSTILE_SECRET_KEY/,
+    );
+    expect(() => loadServerEnv({ ...LOCAL, WORKER_SECRET: undefined })).toThrow(/WORKER_SECRET/);
+    expect(() => loadServerEnv({ ...LOCAL, JOB_QUEUE: 'cloud-tasks' })).toThrow(/TASKS_QUEUE/);
+  });
+
+  it('production jobs go through Cloud Tasks with OIDC', () => {
+    const prod = {
+      NODE_ENV: 'production',
+      MONGODB_URI: 'mongodb+srv://c.example.net',
+      WEB_ORIGIN: 'https://app.example.com',
+      KEY_PROVIDER: 'secret-manager',
+      MASTER_KEY_SECRET: 'projects/p/secrets/master/versions/latest',
+    };
+    expect(() => loadServerEnv({ ...prod, WORKER_SECRET: LOCAL.WORKER_SECRET })).toThrow(
+      /JOB_QUEUE=cloud-tasks and JOB_AUTH=oidc/,
+    );
+    expect(() =>
+      loadServerEnv({ ...prod, ...CLOUD_JOBS, WORKER_URL: 'http://worker.internal' }),
+    ).toThrow(/WORKER_URL production needs https/);
+  });
+
+  it('the API also needs a long JWT secret', () => {
+    expect(() => loadApiEnv(LOCAL)).toThrow(/JWT_SECRET is required/);
+    expect(() => loadApiEnv({ ...LOCAL, JWT_SECRET: 'short' })).toThrow(/at least 32/);
+    expect(loadApiEnv({ ...LOCAL, JWT_SECRET: 'x'.repeat(32) }).JWT_SECRET).toHaveLength(32);
   });
 });

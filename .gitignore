@@ -12,3 +12,7 @@ next-env.d.ts
 .DS_Store
 npm-debug.log*
 pnpm-debug.log*
+
+# Playwright output
+apps/web/e2e/.results/
+apps/web/e2e/screenshots/
