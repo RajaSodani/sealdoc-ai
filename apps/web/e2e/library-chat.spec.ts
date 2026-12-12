@@ -74,7 +74,7 @@ test('upload a file, see it reach Ready, ask about it and open a cited page', as
   expect(cspErrors).toEqual([]);
 });
 
-test('chat page: pick a document, ask, regenerate with another model', async ({ page }) => {
+test('chat page: pick a document, ask, regenerate', async ({ page }) => {
   await register(page);
   await page.getByLabel('Choose files to upload').setInputFiles({
     name: 'notes.txt',
@@ -93,13 +93,10 @@ test('chat page: pick a document, ask, regenerate with another model', async ({ 
     page.getByTestId('assistant-message').getByTestId('citation-chip').first(),
   ).toBeVisible({ timeout: 20_000 });
 
-  await page
-    .getByTestId('assistant-message')
-    .getByLabel('Model for regenerating')
-    .selectOption('claude-sonnet-5-5');
+  // No model choice anywhere: the admin decides which model answers.
+  await expect(page.getByRole('combobox', { name: /model/i })).toHaveCount(0);
   await page.getByTestId('assistant-message').getByRole('button', { name: 'Regenerate' }).click();
   await expect(page.getByTestId('assistant-message')).toContainText('2 / 2', { timeout: 20_000 });
-  await expect(page.getByTestId('assistant-message')).toContainText('Claude Sonnet 5.5');
   await shot(page, 'chat-page');
 });
 

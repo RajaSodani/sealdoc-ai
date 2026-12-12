@@ -1,6 +1,6 @@
 import { readSse } from './sse';
 import {
-  ProviderError,
+  providerErrorFrom,
   type ChatEvent,
   type ChatProvider,
   type ChatRequest,
@@ -48,10 +48,7 @@ export class OpenAIProvider implements ChatProvider, EmbeddingProvider, OcrProvi
       body: JSON.stringify(body),
       ...(signal ? { signal } : {}),
     });
-    if (!res.ok) {
-      await res.body?.cancel();
-      throw new ProviderError('openai', res.status, res.status === 429 || res.status >= 500);
-    }
+    if (!res.ok) throw await providerErrorFrom('openai', res);
     return res;
   }
 
@@ -64,6 +61,10 @@ export class OpenAIProvider implements ChatProvider, EmbeddingProvider, OcrProvi
         stream_options: { include_usage: true },
         max_completion_tokens: request.maxOutputTokens ?? 2048,
         messages: [{ role: 'system', content: request.system }, ...request.messages],
+        // GPT-6 models refuse function tools on Chat Completions while reasoning is on
+        // ("Function tools with reasoning_effort are not supported"), so answers that
+        // offer the edit tool run with reasoning off.
+        ...(request.tools?.length ? { reasoning_effort: 'none' } : {}),
         ...(request.tools?.length
           ? {
               tools: request.tools.map((t) => ({

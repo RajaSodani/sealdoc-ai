@@ -1,5 +1,11 @@
 import { readSse } from './sse';
-import { ProviderError, type ChatEvent, type ChatProvider, type ChatRequest } from './types';
+import {
+  ProviderError,
+  providerErrorFrom,
+  type ChatEvent,
+  type ChatProvider,
+  type ChatRequest,
+} from './types';
 
 export interface AnthropicOptions {
   apiKey: string;
@@ -44,10 +50,8 @@ export class AnthropicProvider implements ChatProvider {
       }),
       ...(request.signal ? { signal: request.signal } : {}),
     });
-    if (!res.ok || !res.body) {
-      await res.body?.cancel();
-      throw new ProviderError('anthropic', res.status, res.status === 429 || res.status >= 500);
-    }
+    if (!res.ok) throw await providerErrorFrom('anthropic', res);
+    if (!res.body) throw new ProviderError('anthropic', 502, true);
     let inputTokens = 0;
     let cachedTokens = 0;
     let outputTokens = 0;

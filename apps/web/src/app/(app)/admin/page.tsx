@@ -27,6 +27,8 @@ interface AdminModel {
   creditsPer1kOutput: number;
   isDefault: boolean;
   enabled: boolean;
+  /** The server has an API key for this model's provider. */
+  ready: boolean;
 }
 interface Usage {
   days: number;
@@ -581,24 +583,31 @@ function ModelDialog({
               if (!e.target.checked) setIsDefault(false);
             }}
           />
-          Users can pick this model
+          Enabled
         </label>
         <label className="flex items-center gap-2 text-[14px]">
           <input
             type="checkbox"
             checked={isDefault}
-            disabled={model.isDefault}
+            disabled={model.isDefault || !model.ready}
             onChange={(e) => {
               setIsDefault(e.target.checked);
               if (e.target.checked) setEnabled(true);
             }}
           />
-          Default for new chats
+          Used for all answers
         </label>
       </div>
+      {!model.ready && (
+        <Alert>
+          The server has no API key for {model.provider}, so this model cannot answer. Add the key
+          to the server settings first.
+        </Alert>
+      )}
       {model.isDefault && (
         <p className="text-[13px] text-muted">
-          This is the default model. Make another model the default to disable this one.
+          Every answer uses this model. To switch, edit another model and tick &ldquo;Used for all
+          answers&rdquo;.
         </p>
       )}
       <div className="rounded-[var(--radius-btn)] bg-sunk px-3 py-2 text-[13.5px]">
@@ -626,10 +635,13 @@ function ModelDialog({
 
 function ModelsTab() {
   const [models, setModels] = useState<AdminModel[]>([]);
+  const [offline, setOffline] = useState(false);
   const [editing, setEditing] = useState<AdminModel | null>(null);
   const [message, setMessage] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const load = useCallback(async () => {
-    setModels((await api.get<{ models: AdminModel[] }>('/admin/models')).models);
+    const data = await api.get<{ models: AdminModel[]; offline: boolean }>('/admin/models');
+    setModels(data.models);
+    setOffline(data.offline);
   }, []);
   useEffect(() => {
     void Promise.resolve()
@@ -639,8 +651,15 @@ function ModelsTab() {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-[14px] text-muted">
+        Users do not choose a model: every answer uses the one marked <strong>In use</strong>.
         Prices are in credits per 1,000 tokens, multiplied by the model multiplier.
       </p>
+      {offline && (
+        <Alert tone="info">
+          The server runs the offline demo AI (AI_PROVIDER=fake): answers are placeholders. Set
+          AI_PROVIDER=openai and OPENAI_API_KEY to use real models.
+        </Alert>
+      )}
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
       <Card className="overflow-x-auto">
         <table className="w-full text-[14px]">
@@ -672,7 +691,8 @@ function ModelsTab() {
                 <td className="px-3 py-2">
                   <span className="flex flex-wrap gap-1">
                     <Pill tone={m.enabled ? 'ok' : 'bad'}>{m.enabled ? 'Enabled' : 'Off'}</Pill>
-                    {m.isDefault && <Pill tone="gold">Default</Pill>}
+                    {m.isDefault && <Pill tone="gold">In use</Pill>}
+                    {!m.ready && <Pill tone="bad">No API key</Pill>}
                   </span>
                 </td>
                 <td className="px-3 py-2 text-right">

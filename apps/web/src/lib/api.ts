@@ -168,6 +168,25 @@ export class ApiClient {
 
 export const api = new ApiClient();
 
+/**
+ * Why an answer failed, in plain words. Users cannot fix setup problems themselves, so
+ * those point to the administrator (the server log has the provider's exact reason).
+ */
+export function aiErrorMessage(code: string): string {
+  switch (code) {
+    case 'ai_not_configured':
+      return 'The AI service is not set up correctly (its API key was refused). Ask your administrator to check it.';
+    case 'ai_model_not_found':
+      return 'The AI model set by your administrator is not available on the AI account. Ask your administrator to check the model settings.';
+    case 'ai_quota':
+      return 'The AI account has run out of quota or billing credit. Ask your administrator to top it up.';
+    case 'ai_busy':
+      return 'The AI service is busy right now. Wait a moment and try again.';
+    default:
+      return 'The AI could not answer this time. Try again in a moment.';
+  }
+}
+
 /** Plain-language messages for the API's error codes. */
 export function errorMessage(err: unknown): string {
   if (!(err instanceof ApiError))
@@ -204,7 +223,14 @@ export function errorMessage(err: unknown): string {
     case 'no_ready_documents':
       return 'None of the documents in this chat are ready yet.';
     case 'model_unavailable':
-      return 'That model is not available right now. Pick another one.';
+      return 'The AI is not available right now. Ask your administrator to check the model settings.';
+    case 'ai_not_configured':
+    case 'ai_model_not_found':
+    case 'ai_quota':
+    case 'ai_busy':
+      return aiErrorMessage(err.code);
+    case 'provider_not_configured':
+      return "The server has no API key for this model's provider, so it cannot be used yet.";
     case 'proposal_stale':
       return 'The document changed since this suggestion was made, so it can no longer be applied.';
     case 'folder_not_empty':

@@ -1,10 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, errorMessage } from '@/lib/api';
+import { aiErrorMessage, api, ApiError, errorMessage } from '@/lib/api';
 import { useLibrary } from '@/lib/library';
 import { useSession } from '@/lib/session';
-import type { Conversation, DocumentView, Message, Model } from '@/lib/types';
+import type { Conversation, DocumentView, Message } from '@/lib/types';
 import { Markdown } from './markdown';
 import { RedlineCard } from './redline';
 import { Alert, Button } from './ui';
@@ -38,7 +38,6 @@ function AssistantMessage({
   entry,
   conversationId,
   docs,
-  models,
   onRegenerate,
   onChanged,
   busy,
@@ -46,15 +45,13 @@ function AssistantMessage({
   entry: { msg: Message; variants: Message[] };
   conversationId: string;
   docs: DocumentView[];
-  models: Model[];
-  onRegenerate: (messageId: string, model: string) => void;
+  onRegenerate: (messageId: string) => void;
   onChanged: () => void;
   busy: boolean;
 }) {
   // The parent re-mounts this when a new variant arrives, so it starts on the newest.
   const [index, setIndex] = useState(entry.variants.length - 1);
   const m = entry.variants[index] ?? entry.msg;
-  const [model, setModel] = useState(m.model ?? '');
   const target = m.proposal ? docs.find((d) => d.id === m.proposal?.targetDocumentId) : undefined;
   return (
     <div
@@ -64,7 +61,6 @@ function AssistantMessage({
       <div className="mb-1 flex items-center justify-between gap-2 text-[12px] text-muted">
         <span>
           <span className="font-semibold text-gold-ink">SealdocAI</span>
-          {m.model ? ` · ${models.find((x) => x.id === m.model)?.displayName ?? m.model}` : ''}
           {m.creditsCharged
             ? ` · ${m.creditsCharged} credit${m.creditsCharged === 1 ? '' : 's'}`
             : ''}
@@ -109,26 +105,11 @@ function AssistantMessage({
       )}
       {m.status !== 'streaming' && (
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-2">
-          <label className="sr-only" htmlFor={`regen-${m.id}`}>
-            Model for regenerating
-          </label>
-          <select
-            id={`regen-${m.id}`}
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            className="min-h-[32px] rounded-[var(--radius-btn)] border border-line bg-card px-2 text-[12.5px]"
-          >
-            {models.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.displayName}
-              </option>
-            ))}
-          </select>
           <Button
             variant="ghost"
             className="min-h-[32px] px-2 text-[12.5px]"
             disabled={busy}
-            onClick={() => onRegenerate(m.id, model)}
+            onClick={() => onRegenerate(m.id)}
           >
             Regenerate
           </Button>
@@ -139,7 +120,7 @@ function AssistantMessage({
 }
 
 /**
- * A chat: messages, a composer with @mentions of documents in scope, a model picker,
+ * A chat: messages, a composer with @mentions of documents in scope,
  * streamed answers with citation chips, regenerate, and edit proposals as redlines.
  */
 export function ChatPanel({
@@ -154,8 +135,6 @@ export function ChatPanel({
   const [conv, setConv] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [docs, setDocs] = useState<DocumentView[]>([]);
-  const [models, setModels] = useState<Model[]>([]);
-  const [model, setModel] = useState('');
   const [text, setText] = useState('');
   const [mentions, setMentions] = useState<string[]>([]);
   const [streaming, setStreaming] = useState(false);
@@ -177,12 +156,6 @@ export function ChatPanel({
     void Promise.resolve()
       .then(load)
       .catch((err: unknown) => setError(errorMessage(err)));
-    void api.get<{ models: Model[] }>('/models').then((m) => {
-      setModels(m.models);
-      setModel(
-        (current) => current || (m.models.find((x) => x.isDefault)?.id ?? m.models[0]?.id ?? ''),
-      );
-    });
     return () => abort.current?.abort();
   }, [load]);
 
@@ -208,7 +181,7 @@ export function ChatPanel({
       citations: [],
       mentionedDocumentIds: [],
       proposal: null,
-      model: typeof body.model === 'string' ? body.model : model,
+      model: null,
       regeneratedFromId: typeof body.regenerateOf === 'string' ? body.regenerateOf : null,
       variant: 1,
       creditsCharged: 0,
@@ -233,7 +206,7 @@ export function ChatPanel({
             const final = data.message as Message;
             setMessages((list) => list.map((m) => (m.id === draftId ? final : m)));
           } else if (event === 'error') {
-            setError('The model could not answer. Try again or pick another model.');
+            setError(aiErrorMessage(String(data.code ?? '')));
           }
         },
         abort.current.signal,
@@ -272,14 +245,13 @@ export function ChatPanel({
       status: 'complete',
       createdAt: new Date().toISOString(),
     };
-    const body = { content, model, mentionedDocumentIds: mentions };
+    const body = { content, mentionedDocumentIds: mentions };
     setMentions([]);
     void run(`/conversations/${conversationId}/messages`, body, question);
   };
 
-  const regenerate = (messageId: string, chosen: string) => {
+  const regenerate = (messageId: string) => {
     void run(`/conversations/${conversationId}/messages/${messageId}/regenerate`, {
-      model: chosen,
       regenerateOf: messageId,
     });
   };
@@ -315,7 +287,6 @@ export function ChatPanel({
               entry={entry}
               conversationId={conversationId}
               docs={docs}
-              models={models}
               busy={streaming}
               onRegenerate={regenerate}
               onChanged={() => void load()}
@@ -357,21 +328,6 @@ export function ChatPanel({
         />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <label className="sr-only" htmlFor={`model-${conversationId}`}>
-              Model
-            </label>
-            <select
-              id={`model-${conversationId}`}
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-              className="min-h-[34px] rounded-[var(--radius-btn)] border border-line bg-card px-2 text-[13px]"
-            >
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.displayName}
-                </option>
-              ))}
-            </select>
             {inScope.length > 1 && (
               <>
                 <label className="sr-only" htmlFor={`mention-${conversationId}`}>

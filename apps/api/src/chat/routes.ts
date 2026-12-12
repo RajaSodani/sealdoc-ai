@@ -9,7 +9,7 @@ import {
   type UserScope,
   type WithId,
 } from '@sealdoc/db';
-import { CHAT_SCOPE_MAX_DOCUMENTS, DEFAULT_MODEL } from '@sealdoc/shared';
+import { CHAT_SCOPE_MAX_DOCUMENTS } from '@sealdoc/shared';
 import { readVersionText } from '@sealdoc/storage';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -17,7 +17,7 @@ import { authOf, requireAuth } from '../auth/middleware';
 import type { AppContext } from '../context';
 import {
   creditCost,
-  findModel,
+  defaultModel,
   releaseCredits,
   reserveCredits,
   settleCredits,
@@ -26,6 +26,7 @@ import { documentKey, documentView, keysFor, type UserKeys } from '../documents/
 import { createVersion } from '../documents/versions';
 import { HttpError, parse } from '../http/errors';
 import { applyChanges, EditError, type Change } from './edits';
+import { aiFailure } from './failures';
 import {
   checkCitations,
   estimateTokens,
@@ -67,7 +68,6 @@ const newConversation = z
 const newMessage = z
   .object({
     content: z.string().trim().min(1).max(8000),
-    model: z.string().min(1).max(100).optional(),
     mentionedDocumentIds: z.array(hexId).max(CHAT_SCOPE_MAX_DOCUMENTS).default([]),
   })
   .strict();
@@ -195,7 +195,14 @@ async function streamAnswer(ctx: AppContext, req: Request, res: Response, input:
   const unsummarised = older.slice(throughAt + 1);
   const needSummary = unsummarised.length >= SUMMARY_EVERY;
 
-  const queryEmbedding = (await ctx.ai.embeddings.embed([input.question.content]))[0] ?? null;
+  let queryEmbedding: Float32Array | null;
+  try {
+    queryEmbedding = (await ctx.ai.embeddings.embed([input.question.content]))[0] ?? null;
+  } catch (err) {
+    const failure = aiFailure(err);
+    ctx.log.warn('question embedding failed', { ...failure.log, reason: failure.code });
+    throw new HttpError(503, failure.code);
+  }
   const sources = await retrieve(
     auth.scope,
     keys.blind,
@@ -353,13 +360,15 @@ async function streamAnswer(ctx: AppContext, req: Request, res: Response, input:
         },
       },
     );
+    const failure = aiFailure(err);
     ctx.log.warn('chat failed', {
-      type: err instanceof Error ? err.name : typeof err,
+      ...failure.log,
       model: model._id,
       aborted,
+      reason: failure.code,
     });
     if (!aborted) {
-      sse(res, 'error', { code: 'model_failed' });
+      sse(res, 'error', { code: failure.code });
       res.end();
     }
     return;
@@ -458,12 +467,9 @@ export function chatRoutes(ctx: AppContext): Router {
     return conv;
   };
 
-  const pickModel = async (scope: UserScope, requested: string | undefined) => {
-    const user = await scope.self.get({ projection: { preferences: 1 } });
-    const model = await findModel(
-      ctx.mongo,
-      requested ?? user?.preferences.defaultModel ?? DEFAULT_MODEL,
-    );
+  /** Every answer uses the model the admin set as default; users do not choose. */
+  const pickModel = async () => {
+    const model = await defaultModel(ctx.mongo);
     const name = providerName(model);
     const provider = name ? ctx.ai.chat(name) : null;
     if (!provider) throw new HttpError(503, 'model_unavailable', { model: model._id });
@@ -570,7 +576,7 @@ export function chatRoutes(ctx: AppContext): Router {
     const auth = authOf(req);
     const conv = await loadConversation(auth.scope, req.params.id);
     const body = parse(newMessage, req.body);
-    const { model, provider } = await pickModel(auth.scope, body.model);
+    const { model, provider } = await pickModel();
     const keys = await keysFor(ctx, auth.userId);
     const docs = await scopeDocs(auth.scope, keys, conv);
     try {
@@ -643,21 +649,18 @@ export function chatRoutes(ctx: AppContext): Router {
     }
   });
 
-  /** A new answer to the same question, optionally from another model. */
+  /** A new answer to the same question, from the current default model. */
   router.post('/:id/messages/:messageId/regenerate', async (req, res) => {
     const auth = authOf(req);
     const conv = await loadConversation(auth.scope, req.params.id);
-    const body = parse(
-      z.object({ model: z.string().min(1).max(100).optional() }).strict(),
-      req.body ?? {},
-    );
+    parse(z.object({}).strict(), req.body ?? {});
     const original = await auth.scope.messages.findOne({
       _id: idOf(req.params.messageId),
       conversationId: conv._id,
       role: 'assistant',
     });
     if (!original) throw new HttpError(404, 'not_found');
-    const { model, provider } = await pickModel(auth.scope, body.model);
+    const { model, provider } = await pickModel();
     const keys = await keysFor(ctx, auth.userId);
     const docs = await scopeDocs(auth.scope, keys, conv);
     try {

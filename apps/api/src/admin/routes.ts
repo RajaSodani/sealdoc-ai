@@ -270,7 +270,15 @@ export function adminRoutes(ctx: AppContext): Router {
       .find({})
       .sort({ isDefault: -1, _id: 1 })
       .toArray();
-    res.json({ models: models.map(({ _id, ...m }) => ({ id: _id, ...m })) });
+    // `ready`: the server has a key for this model's provider, so it can actually answer.
+    res.json({
+      models: models.map(({ _id, ...m }) => ({
+        id: _id,
+        ...m,
+        ready: m.provider !== 'gemini' && ctx.ai.chat(m.provider) !== null,
+      })),
+      offline: ctx.env.AI_PROVIDER === 'fake',
+    });
   });
 
   router.patch('/models/:id', async (req, res) => {
@@ -296,6 +304,8 @@ export function adminRoutes(ctx: AppContext): Router {
     }
     if (body.isDefault && !model.enabled && body.enabled !== true)
       throw new HttpError(400, 'enable_first');
+    if (body.isDefault && (model.provider === 'gemini' || ctx.ai.chat(model.provider) === null))
+      throw new HttpError(400, 'provider_not_configured', { provider: model.provider });
     const session = ctx.mongo.client.startSession();
     try {
       await session.withTransaction(async () => {

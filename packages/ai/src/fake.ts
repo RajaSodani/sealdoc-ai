@@ -29,8 +29,9 @@ export class FakeProvider implements ChatProvider, EmbeddingProvider, OcrProvide
   readonly embeddingModel = 'fake-embedding';
   readonly dimensions = DIMENSIONS;
 
-  /** Set by tests to script the next answer: text, and optionally a tool call. */
-  script: { text?: string; tool?: { name: string; arguments: unknown } } | null = null;
+  /** Set by tests to script the next answer: text, optionally a tool call, or a failure. */
+  script: { text?: string; tool?: { name: string; arguments: unknown }; fail?: Error } | null =
+    null;
 
   embed(texts: string[]): Promise<Float32Array[]> {
     return Promise.resolve(
@@ -50,6 +51,7 @@ export class FakeProvider implements ChatProvider, EmbeddingProvider, OcrProvide
   async *chat(request: ChatRequest): AsyncIterable<ChatEvent> {
     const scripted = this.script;
     this.script = null;
+    if (scripted?.fail) throw scripted.fail;
     const first = /\[(S\d+)\]/.exec(request.system)?.[1];
     const text =
       scripted?.text ??

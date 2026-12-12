@@ -198,6 +198,19 @@ export async function enabledModels(mongo: MongoConnection): Promise<AiModelDoc[
     .toArray();
 }
 
+/**
+ * The model every answer uses: the one the admin marked default. If that one is off,
+ * the first enabled model, so chat keeps working while an admin fixes the setting.
+ */
+export async function defaultModel(mongo: MongoConnection): Promise<AiModelDoc> {
+  const models = collection(mongo.db, 'aiModels');
+  const model =
+    (await models.findOne({ isDefault: true, enabled: true })) ??
+    (await models.findOne({ enabled: true }, { sort: { _id: 1 } }));
+  if (!model) throw new HttpError(503, 'model_unavailable');
+  return model;
+}
+
 export async function findModel(mongo: MongoConnection, id: string): Promise<AiModelDoc> {
   const model = await collection(mongo.db, 'aiModels').findOne({ _id: id, enabled: true });
   if (!model) throw new HttpError(400, 'unknown_model');

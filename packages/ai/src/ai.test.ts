@@ -62,6 +62,10 @@ describe('OpenAI adapter', () => {
       role: 'system',
       content: 'sys',
     });
+    // GPT-6 refuses function tools while reasoning is on.
+    expect((sent as unknown as { body: Record<string, unknown> }).body.reasoning_effort).toBe(
+      'none',
+    );
   });
 
   it('embeds in input order and marks rate limits retryable', async () => {
@@ -141,6 +145,26 @@ describe('Anthropic adapter', () => {
         }),
       ),
     ).rejects.toBeInstanceOf(ProviderError);
+  });
+
+  it("keeps the provider's error code but never its message", async () => {
+    const fetchImpl = (async () =>
+      new Response(
+        JSON.stringify({
+          error: { code: 'model_not_found', message: 'Incorrect API key provided: sk-abc' },
+        }),
+        { status: 404 },
+      )) as unknown as typeof fetch;
+    const err = await collect(
+      new OpenAIProvider({ apiKey: 'k', fetch: fetchImpl }).chat({
+        model: 'm',
+        system: 's',
+        messages: [],
+      }),
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProviderError);
+    expect((err as ProviderError).code).toBe('model_not_found');
+    expect(String((err as Error).message)).not.toContain('sk-abc');
   });
 });
 

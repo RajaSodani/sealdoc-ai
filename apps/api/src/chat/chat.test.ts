@@ -2,6 +2,7 @@ import { collection, ObjectId } from '@sealdoc/db';
 import { MAX_EDIT_BYTES } from '@sealdoc/shared';
 import { must } from '@sealdoc/db/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ProviderError } from '@sealdoc/ai';
 import { ledgerTotal } from '../credits/ledger';
 import {
   makeReady,
@@ -148,7 +149,7 @@ describe('chat', () => {
     ).toBe(0);
   });
 
-  it('regenerates an answer as a new variant', async () => {
+  it('regenerates an answer as a new variant, always with the admin default model', async () => {
     const a = await signedInAgent(h.app);
     const lease = await readyDoc(a, LEASE, 'lease.md');
     const conv = (
@@ -160,9 +161,23 @@ describe('chat', () => {
       (await ask(a, conv.id, 'Who is the tenant?')).events.find((e) => e.event === 'done'),
     );
     const firstId = (first.data.message as { id: string }).id;
+    expect((first.data.message as { model: string }).model).toBe('gpt-6-luna');
+
+    // Users cannot choose a model.
+    await send(a, 'post', `/conversations/${conv.id}/messages/${firstId}/regenerate`)
+      .send({ model: 'claude-sonnet-5-5' })
+      .expect(400);
+    await send(a, 'post', `/conversations/${conv.id}/messages`)
+      .send({ content: 'Hi', model: 'claude-sonnet-5-5' })
+      .expect(400);
+
+    // The admin switches the default; the next answer follows it.
+    const models = collection(h.t.db, 'aiModels');
+    await models.updateMany({}, { $set: { isDefault: false } });
+    await models.updateOne({ _id: 'claude-sonnet-5-5' }, { $set: { isDefault: true } });
     h.ctx.ai.fake.script = { text: 'The tenant is Alex Morgan [S1].' };
     const res = await send(a, 'post', `/conversations/${conv.id}/messages/${firstId}/regenerate`)
-      .send({ model: 'claude-sonnet-5-5' })
+      .send({})
       .buffer(true)
       .parse((r, cb) => {
         let body = '';
@@ -183,6 +198,8 @@ describe('chat', () => {
       model: 'claude-sonnet-5-5',
     });
     expect(again.content).toBe('The tenant is Alex Morgan [1].');
+    await models.updateMany({}, { $set: { isDefault: false } });
+    await models.updateOne({ _id: 'gpt-6-luna' }, { $set: { isDefault: true } });
   });
 
   it('accepts an edit proposal as a new version; a proposal on a changed document is stale', async () => {
@@ -368,5 +385,35 @@ describe('editing by hand', () => {
       .send('x'.repeat(MAX_EDIT_BYTES + 1))
       .expect(413);
     expect(res.body.error).toBe('edit_too_large');
+  });
+});
+
+describe('when the AI provider fails', () => {
+  it('says why and charges nothing', async () => {
+    const a = await signedInAgent(h.app);
+    const lease = await readyDoc(a, LEASE, 'lease.md');
+    const conv = (
+      await send(a, 'post', '/conversations')
+        .send({ documentIds: [lease.id] })
+        .expect(201)
+    ).body.conversation;
+    const credits = async () =>
+      must(await collection(h.t.db, 'users').findOne({ _id: new ObjectId(a.userId) })).credits;
+    const before = (await credits()).balance;
+    const cases: [ProviderError, string][] = [
+      [new ProviderError('openai', 404, false, 'model_not_found'), 'ai_model_not_found'],
+      [new ProviderError('openai', 401, false, 'invalid_api_key'), 'ai_not_configured'],
+      [new ProviderError('openai', 429, true, 'insufficient_quota'), 'ai_quota'],
+      [new ProviderError('openai', 503, true), 'ai_busy'],
+      [new ProviderError('openai', 400, false, 'param:reasoning_effort'), 'model_failed'],
+    ];
+    for (const [fail, code] of cases) {
+      h.ctx.ai.fake.script = { fail };
+      const { events } = await ask(a, conv.id, 'Who is the tenant?');
+      expect(events.find((e) => e.event === 'error')?.data.code).toBe(code);
+    }
+    const after = await credits();
+    expect(after.balance).toBe(before);
+    expect(after.reserved).toBe(0);
   });
 });
