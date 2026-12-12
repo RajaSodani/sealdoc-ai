@@ -62,12 +62,19 @@ export interface Proposal {
   resultVersionId: string | null;
 }
 
+export interface Quote {
+  documentId: string;
+  text: string;
+}
+
 export interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   citations: Citation[];
   mentionedDocumentIds: string[];
+  /** Questions only: the document text the user selected to ask about. */
+  quote: Quote | null;
   proposal: Proposal | null;
   model: string | null;
   regeneratedFromId: string | null;

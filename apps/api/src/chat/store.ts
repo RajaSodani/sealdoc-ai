@@ -32,6 +32,11 @@ export function openChanges(key: Buffer, m: WithId<MessageDoc>): Change[] {
   );
 }
 
+/** The text a question quoted from a document, or null. */
+export function openQuote(key: Buffer, m: WithId<MessageDoc>): string | null {
+  return m.quote ? decryptText(key, m.quote.textEnc, messageField(m._id, 'quote.textEnc')) : null;
+}
+
 export function messageView(
   key: Buffer,
   m: WithId<MessageDoc>,
@@ -63,6 +68,9 @@ export function messageView(
       page: c.page,
     })),
     mentionedDocumentIds: m.mentionedDocumentIds.map((id) => id.toHexString()),
+    quote: m.quote
+      ? { documentId: m.quote.documentId.toHexString(), text: openQuote(key, m) ?? '' }
+      : null,
     proposal,
     model: m.model,
     regeneratedFromId: m.regeneratedFromId?.toHexString() ?? null,

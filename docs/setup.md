@@ -121,7 +121,7 @@ Other people create their own accounts at http://localhost:3000/register.
 ## 6. Try it out
 
 1. **Library:** drop a PDF, Word, Excel, PowerPoint, text, Markdown or CSV file (up to 100 MB). It shows **Ready** once it has been read and indexed.
-2. **Ask about it:** open the document and select **Start a chat**. Answers cite their sources: select a citation to read the passage, then **Show in document** to see it highlighted in place.
+2. **Ask about it:** open the document and select **Start a chat**. Answers cite their sources: select a citation to read the passage, then **Show in document** to see it highlighted in place. Select any text in the document to ask about that part: it appears above the chat box as the passage your question is about.
 3. **Edit it:** select **Edit** to change the text yourself and review the changes before saving, or ask the AI for an edit and accept or reject its suggestion. Every change is a new version under **Versions**, where you can compare any two versions or restore one.
 4. **Chat across documents:** on the **Chat** page, pick several documents or a whole folder.
 5. **Admin:** top up credits, suspend users, issue password reset links, set model prices and choose which model answers. Enter each provider's own price per million tokens in **Admin, Models** to see what a credit costs you.

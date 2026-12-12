@@ -16,7 +16,7 @@ Upload contracts, policies and reports, ask questions with page-level citations,
 ## Features
 
 - **Large documents, many formats.** PDF, DOCX, XLSX, PPTX, TXT, MD and CSV up to 100 MB, uploaded in resumable parts with a checksum on each. Scanned PDF pages are read with OCR.
-- **Answers with citations.** Ask about one document, several, or a whole folder. Each citation opens the passage it came from, with the supporting lines highlighted, and can jump to that spot in the document. Answers stream in as they are written.
+- **Answers with citations.** Ask about one document, several, or a whole folder. Each citation opens the passage it came from, with the supporting lines highlighted, and can jump to that spot in the document. Select text in a document to ask about that exact passage, as in modern chat apps. Answers stream in as they are written.
 - **Edits you approve.** The assistant proposes exact changes, shown as a redline. Accept to save a new version, or edit the text yourself with a review step before saving. Every version is kept and can be compared with any other, or restored.
 - **Encrypted per user.** Files, extracted text, search indexes, chat messages and even folder names are encrypted with keys derived for each user and each document. The database never holds document content in readable form.
 - **Library tools.** Folders, coloured labels, rename, move, and soft delete with a scheduled purge that erases every trace, keys included.

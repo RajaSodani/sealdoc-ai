@@ -89,6 +89,29 @@ describe('delete and purge', () => {
       content: 'secret clause',
     });
 
+    // A question that quoted the document.
+    const quoting = new ObjectId();
+    const sealed = { v: 1, iv: 'aXY=', ct: 'Y3Q=', tag: 'dGFn' } as never;
+    await collection(h.t.db, 'messages').insertOne({
+      _id: quoting,
+      conversationId: new ObjectId(),
+      userId,
+      role: 'user',
+      contentEnc: sealed,
+      mentionedDocumentIds: [],
+      quote: { documentId, textEnc: sealed },
+      citations: [],
+      proposal: null,
+      provider: null,
+      model: null,
+      regeneratedFromId: null,
+      variant: 1,
+      usage: null,
+      creditsCharged: 0,
+      status: 'complete',
+      createdAt: new Date(),
+    });
+
     const del = await send(a, 'delete', `/documents/${id}`).expect(200);
     expect(new Date(del.body.purgeAfter).getTime()).toBeGreaterThan(Date.now() + 29 * 86_400_000);
     await a.agent.get(`/documents/${id}`).expect(404);
@@ -108,6 +131,7 @@ describe('delete and purge', () => {
     expect(await docs.countDocuments({ _id: documentId })).toBe(0);
     expect(await collection(h.t.db, 'documentVersions').countDocuments({ documentId })).toBe(0);
     expect(await collection(h.t.db, 'documentChunks').countDocuments({ documentId })).toBe(0);
+    expect(must(await collection(h.t.db, 'messages').findOne({ _id: quoting })).quote).toBeNull();
     const files = h.t.db.collection<{ _id: ObjectId | null }>('documentFiles.files');
     expect(await files.countDocuments({ _id: doc.storage.fileId })).toBe(0);
     expect(

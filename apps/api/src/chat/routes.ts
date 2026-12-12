@@ -9,7 +9,7 @@ import {
   type UserScope,
   type WithId,
 } from '@sealdoc/db';
-import { CHAT_SCOPE_MAX_DOCUMENTS } from '@sealdoc/shared';
+import { CHAT_SCOPE_MAX_DOCUMENTS, MAX_QUOTE_CHARS } from '@sealdoc/shared';
 import { readVersionText } from '@sealdoc/storage';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -35,6 +35,7 @@ import {
   summaryPrompt,
   systemPrompt,
   titlePrompt,
+  withQuote,
 } from './prompt';
 import { retrieve, type ScopeDoc } from './retrieval';
 import {
@@ -42,6 +43,7 @@ import {
   messageField,
   messageView,
   openChanges,
+  openQuote,
   sealChanges,
   sealText,
 } from './store';
@@ -71,6 +73,11 @@ const newMessage = z
   .object({
     content: z.string().trim().min(1).max(8000),
     mentionedDocumentIds: z.array(hexId).max(CHAT_SCOPE_MAX_DOCUMENTS).default([]),
+    /** Text the user selected in a document, to ask about it. */
+    quote: z
+      .object({ documentId: hexId, text: z.string().trim().min(1).max(MAX_QUOTE_CHARS) })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -141,7 +148,10 @@ function threadOf(key: Buffer, rows: WithId<MessageDoc>[]): { id: ObjectId; msg:
       id: m._id,
       msg: {
         role: m.role,
-        content: decryptText(key, m.contentEnc, messageField(m._id, 'contentEnc')),
+        content: withQuote(
+          decryptText(key, m.contentEnc, messageField(m._id, 'contentEnc')),
+          m.quote ? { text: openQuote(key, m) ?? '' } : null,
+        ),
       },
     }));
 }
@@ -162,7 +172,12 @@ const proposalArgs = z.object({
 interface AnswerInput {
   conv: WithId<ConversationDoc>;
   /** The question being answered. */
-  question: { id: ObjectId; content: string; mentioned: ObjectId[] };
+  question: {
+    id: ObjectId;
+    content: string;
+    mentioned: ObjectId[];
+    quote: { documentId: ObjectId; text: string } | null;
+  };
   /** Earlier messages, oldest first, not including the question. */
   history: { id: ObjectId; msg: ChatMessage }[];
   model: AiModelDoc;
@@ -236,9 +251,18 @@ async function streamAnswer(ctx: AppContext, req: Request, res: Response, input:
   const unsummarised = older.slice(throughAt + 1);
   const needSummary = unsummarised.length >= SUMMARY_EVERY;
 
+  // A selected passage steers retrieval: search with it and the question together, and
+  // always include passages from the document it came from.
+  const { quote } = input.question;
+  const queryText = quote ? `${quote.text}\n\n${input.question.content}` : input.question.content;
+  const mentionedIds = quote
+    ? [...input.question.mentioned.filter((id) => !id.equals(quote.documentId)), quote.documentId]
+    : input.question.mentioned;
+  const quotedDoc = quote ? docs.find((d) => d.doc._id.equals(quote.documentId)) : undefined;
+
   let queryEmbedding: Float32Array | null;
   try {
-    queryEmbedding = (await ctx.ai.embeddings.embed([input.question.content]))[0] ?? null;
+    queryEmbedding = (await ctx.ai.embeddings.embed([queryText]))[0] ?? null;
   } catch (err) {
     const failure = aiFailure(err);
     ctx.log.warn('question embedding failed', { ...failure.log, reason: failure.code });
@@ -248,13 +272,22 @@ async function streamAnswer(ctx: AppContext, req: Request, res: Response, input:
     auth.scope,
     keys.blind,
     docs,
-    { text: input.question.content, embedding: queryEmbedding },
-    { mentioned: input.question.mentioned },
+    { text: queryText, embedding: queryEmbedding },
+    { mentioned: mentionedIds },
   );
 
   const messages: ChatMessage[] = [
     ...recent.map((m) => m.msg),
-    { role: 'user', content: input.question.content },
+    {
+      role: 'user',
+      content: withQuote(
+        input.question.content,
+        quote && {
+          text: quote.text,
+          ...(quotedDoc ? { from: `${quotedDoc.label} "${quotedDoc.title}"` } : {}),
+        },
+      ),
+    },
   ];
   let system = systemPrompt(docs, sources, summary);
   const promptTokens = estimateTokens(system, messages);
@@ -636,6 +669,11 @@ export function chatRoutes(ctx: AppContext): Router {
       const mentioned = [...new Set(body.mentionedDocumentIds)];
       // A document outside the chat's scope can never be pulled in, even by naming it.
       if (!mentioned.every((m) => inScope.has(m))) throw new HttpError(400, 'mention_out_of_scope');
+      if (body.quote && !inScope.has(body.quote.documentId))
+        throw new HttpError(400, 'quote_out_of_scope');
+      const quote = body.quote
+        ? { documentId: new ObjectId(body.quote.documentId), text: body.quote.text }
+        : null;
 
       const rows = await auth.scope.messages
         .find({ conversationId: conv._id }, { sort: { createdAt: 1 } })
@@ -649,6 +687,10 @@ export function chatRoutes(ctx: AppContext): Router {
         role: 'user',
         contentEnc: sealText(keys.fields, questionId, 'contentEnc', body.content, 'm'),
         mentionedDocumentIds: mentioned.map((m) => new ObjectId(m)),
+        quote: quote && {
+          documentId: quote.documentId,
+          textEnc: sealText(keys.fields, questionId, 'quote.textEnc', quote.text, 'm'),
+        },
         citations: [],
         proposal: null,
         provider: null,
@@ -675,6 +717,7 @@ export function chatRoutes(ctx: AppContext): Router {
             id: questionId,
             content: body.content,
             mentioned: mentioned.map((m) => new ObjectId(m)),
+            quote,
           },
           history,
           model,
@@ -743,6 +786,12 @@ export function chatRoutes(ctx: AppContext): Router {
             messageField(question._id, 'contentEnc'),
           ),
           mentioned: question.mentionedDocumentIds,
+          quote: question.quote
+            ? {
+                documentId: question.quote.documentId,
+                text: openQuote(keys.fields, question) ?? '',
+              }
+            : null,
         },
         history,
         model,

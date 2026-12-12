@@ -3,8 +3,9 @@ import { deleteEncryptedFile } from './encrypted-files';
 
 /**
  * Removes every trace of one document: chunks, versions and their stored text, the
- * original file, edit proposals that point at it, and finally the document row, which
- * holds its wrapped key. The row goes last, so a purge cut short is simply run again.
+ * original file, edit proposals that point at it, passages quoted from it in chats, and
+ * finally the document row, which holds its wrapped key. The row goes last, so a purge
+ * cut short is simply run again.
  */
 export async function purgeDocument(
   db: Db,
@@ -24,6 +25,10 @@ export async function purgeDocument(
   await collection(db, 'messages').updateMany(
     { userId: doc.userId, 'proposal.targetDocumentId': documentId },
     { $set: { proposal: null } },
+  );
+  await collection(db, 'messages').updateMany(
+    { userId: doc.userId, 'quote.documentId': documentId },
+    { $set: { quote: null } },
   );
   await collection(db, 'messages').updateMany(
     { userId: doc.userId, 'citations.documentId': documentId },

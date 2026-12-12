@@ -74,6 +74,22 @@ test('upload a file, see it reach Ready, ask about it and open a cited page', as
   const cited = page.getByTestId('document-text').locator('[data-cited]');
   await expect(cited.first()).toContainText('1,200 pounds');
   await expect(cited).toHaveCount(0, { timeout: 6_000 });
+
+  // Selecting text attaches it to the chat box; the question is then about that passage.
+  const para = page.getByTestId('document-text').locator('p', { hasText: '1,200 pounds' });
+  const box = await para.boundingBox();
+  if (!box) throw new Error('paragraph not on screen');
+  await page.mouse.move(box.x + 2, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 10, box.y + box.height - 6, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('form').getByTestId('quote-card')).toContainText('1,200 pounds');
+  await page.getByLabel('Your question').fill('Is this refundable?');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(page.getByTestId('user-message').last().getByTestId('quote-card')).toContainText(
+    '1,200 pounds',
+  );
+  await expect(page.locator('form').getByTestId('quote-card')).toHaveCount(0);
   expect(cspErrors).toEqual([]);
 });
 

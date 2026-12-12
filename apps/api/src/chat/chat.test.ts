@@ -313,6 +313,60 @@ describe('chat', () => {
   });
 });
 
+describe('asking about a selected passage', () => {
+  it('sends the selection as marked data, stores it encrypted, and keeps it on regenerate', async () => {
+    const a = await signedInAgent(h.app);
+    const lease = await readyDoc(a, LEASE, 'lease.md');
+    const recipes = await readyDoc(a, RECIPES, 'recipes.md');
+    const conv = (
+      await send(a, 'post', '/conversations')
+        .send({ documentIds: [lease.id] })
+        .expect(201)
+    ).body.conversation;
+    const selected = 'The deposit is 1,200 pounds, returned within 30 days';
+
+    const { status, events } = await ask(a, conv.id, 'Is this refundable?', {
+      quote: { documentId: lease.id, text: selected },
+    });
+    expect(status).toBe(200);
+    const sent = must(h.ctx.ai.fake.lastRequest);
+    const last = must(sent.messages.at(-1)).content;
+    expect(last).toContain(`<selection>\n${selected}\n</selection>`);
+    expect(last).toContain('D1 "lease"');
+    expect(last.endsWith('Is this refundable?')).toBe(true);
+    // The passage the selection came from is among the sources.
+    expect(sent.system).toContain('1,200 pounds');
+    const answer = must(events.find((e) => e.event === 'done')).data.message as { id: string };
+
+    const stored = await collection(h.t.db, 'messages')
+      .find({ conversationId: new ObjectId(conv.id), role: 'user' })
+      .toArray();
+    expect(stored[0]?.quote?.documentId.toHexString()).toBe(lease.id);
+    expect(JSON.stringify(stored)).not.toContain('1,200');
+
+    const read = (await a.agent.get(`/conversations/${conv.id}`).expect(200)).body;
+    expect(read.messages[0].quote).toEqual({ documentId: lease.id, text: selected });
+
+    h.ctx.ai.fake.lastRequest = null;
+    await send(a, 'post', `/conversations/${conv.id}/messages/${answer.id}/regenerate`)
+      .send({})
+      .expect(200);
+    const resent = h.ctx.ai.fake.lastRequest as { messages: { content: string }[] } | null;
+    expect(resent?.messages.at(-1)?.content).toContain(selected);
+
+    // Only documents in the chat can be quoted, and only within the size limit.
+    const out = await ask(a, conv.id, 'And this?', {
+      quote: { documentId: recipes.id, text: 'Bake the bread' },
+    });
+    expect(out.status).toBe(400);
+    expect(JSON.parse(out.res.body as string)).toMatchObject({ error: 'quote_out_of_scope' });
+    const long = await ask(a, conv.id, 'And this?', {
+      quote: { documentId: lease.id, text: 'x'.repeat(4001) },
+    });
+    expect(long.status).toBe(400);
+  });
+});
+
 describe('chat helpers', () => {
   it('drops citations of sources the model was not given and renumbers the rest', () => {
     const s = (label: string) => ({

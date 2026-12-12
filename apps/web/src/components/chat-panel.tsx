@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { aiErrorMessage, api, ApiError, errorMessage } from '@/lib/api';
 import { useLibrary } from '@/lib/library';
+import { clearQuote, useQuote } from '@/lib/selection';
 import { useSession } from '@/lib/session';
-import type { Conversation, DocumentView, Message } from '@/lib/types';
+import type { Conversation, DocumentView, Message, Quote } from '@/lib/types';
 import { Markdown } from './markdown';
 import { RedlineCard } from './redline';
 import { Alert, Button } from './ui';
@@ -32,6 +33,44 @@ function visibleMessages(messages: Message[]): { msg: Message; variants: Message
           ? messages.filter((x) => x.role === 'assistant' && rootOf(x) === rootOf(m))
           : [m],
     }));
+}
+
+/** Selected document text a question is about, shown above the question or the chat box. */
+export function QuoteCard({
+  quote,
+  title,
+  onRemove,
+  tone = 'light',
+}: {
+  quote: Quote;
+  title?: string | undefined;
+  onRemove?: () => void;
+  tone?: 'light' | 'dark';
+}) {
+  return (
+    <div
+      className={`flex items-start gap-2 rounded-[var(--radius-btn)] border-l-[3px] border-gold px-3 py-2 text-[13px] ${tone === 'dark' ? 'bg-white/10 text-white/85' : 'bg-sunk text-ink'}`}
+      data-testid="quote-card"
+    >
+      <div className="min-w-0 flex-1">
+        <p className={`label-caps mb-0.5 ${tone === 'dark' ? 'text-white/60' : 'text-gold-ink'}`}>
+          {onRemove ? 'Replying about' : 'About'}
+          {title ? ` · ${title}` : ''}
+        </p>
+        <p className="line-clamp-3 italic">&ldquo;{quote.text}&rdquo;</p>
+      </div>
+      {onRemove && (
+        <button
+          type="button"
+          aria-label="Remove the selected text"
+          onClick={onRemove}
+          className="-mr-1 grid size-7 shrink-0 place-items-center rounded text-[17px] text-muted hover:bg-card hover:text-ink"
+        >
+          ×
+        </button>
+      )}
+    </div>
+  );
 }
 
 function AssistantMessage({
@@ -171,6 +210,9 @@ export function ChatPanel({
         conv.scope.kind === 'documents' ? conv.scope.documentIds.includes(d.id) : true,
       )
     : [];
+  // Text selected in a document of this chat becomes the passage the next question is about.
+  const quote = useQuote(inScope.map((d) => d.id));
+  const quoteTitle = quote ? inScope.find((d) => d.id === quote.documentId)?.title : undefined;
 
   const run = async (path: string, body: Record<string, unknown>, question?: Message) => {
     setStreaming(true);
@@ -183,6 +225,7 @@ export function ChatPanel({
       content: '',
       citations: [],
       mentionedDocumentIds: [],
+      quote: null,
       proposal: null,
       model: null,
       regeneratedFromId: typeof body.regenerateOf === 'string' ? body.regenerateOf : null,
@@ -240,6 +283,7 @@ export function ChatPanel({
       content,
       citations: [],
       mentionedDocumentIds: mentions,
+      quote,
       proposal: null,
       model: null,
       regeneratedFromId: null,
@@ -248,8 +292,9 @@ export function ChatPanel({
       status: 'complete',
       createdAt: new Date().toISOString(),
     };
-    const body = { content, mentionedDocumentIds: mentions };
+    const body = { content, mentionedDocumentIds: mentions, ...(quote ? { quote } : {}) };
     setMentions([]);
+    clearQuote();
     void run(`/conversations/${conversationId}/messages`, body, question);
   };
 
@@ -280,10 +325,17 @@ export function ChatPanel({
           entry.msg.role === 'user' ? (
             <div
               key={entry.msg.id}
-              className="ml-auto max-w-[85%] rounded-[var(--radius-card)] bg-navy px-4 py-2.5 text-[14.5px] text-white whitespace-pre-wrap"
+              className="ml-auto flex max-w-[85%] flex-col gap-2 rounded-[var(--radius-card)] bg-navy px-4 py-2.5 text-[14.5px] text-white"
               data-testid="user-message"
             >
-              {entry.msg.content}
+              {entry.msg.quote && (
+                <QuoteCard
+                  quote={entry.msg.quote}
+                  title={docs.find((d) => d.id === entry.msg.quote?.documentId)?.title}
+                  tone="dark"
+                />
+              )}
+              <span className="whitespace-pre-wrap">{entry.msg.content}</span>
             </div>
           ) : (
             <AssistantMessage
@@ -312,6 +364,7 @@ export function ChatPanel({
           ask();
         }}
       >
+        {quote && <QuoteCard quote={quote} title={quoteTitle} onRemove={clearQuote} />}
         <label htmlFor={`ask-${conversationId}`} className="sr-only">
           Your question
         </label>
@@ -320,10 +373,15 @@ export function ChatPanel({
           rows={compact ? 2 : 3}
           value={text}
           maxLength={8000}
-          placeholder="Ask about your documents, or ask for an edit…"
+          placeholder={
+            quote
+              ? 'Ask about the selected text, or ask to change it…'
+              : 'Ask about your documents, or ask for an edit…'
+          }
           className="w-full resize-y rounded-[var(--radius-btn)] border border-line bg-card px-3 py-2 text-[15px]"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
+            if (e.key === 'Escape' && quote && !text) clearQuote();
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               ask();

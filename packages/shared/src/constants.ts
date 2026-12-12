@@ -34,3 +34,6 @@ export const EXAMPLE_MASTER_KEY = 'ZGV2LW9ubHktbWFzdGVyLWtleS1kby1ub3QtdXNlISE='
 
 /** The admin password in .env.example. Production refuses to start with it. */
 export const EXAMPLE_ADMIN_PASSWORD = 'change-me-local-admin-password';
+
+/** Most characters of selected document text a chat question can quote. */
+export const MAX_QUOTE_CHARS = 4000;

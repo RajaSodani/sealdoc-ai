@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_EDIT_BYTES } from '@sealdoc/shared';
-import { ChatPanel } from '@/components/chat-panel';
+import { ChatPanel, QuoteCard } from '@/components/chat-panel';
 import { ConfirmDialog } from '@/components/dialog';
 import { DocumentEditor } from '@/components/document-editor';
 import { Markdown } from '@/components/markdown';
@@ -14,6 +14,7 @@ import { api, API_URL, errorMessage } from '@/lib/api';
 import { blocksToHighlight } from '@/lib/cite-match';
 import { clearCitation, useCitationTarget, type CitationTarget } from '@/lib/citation-target';
 import { scrollToCenter } from '@/lib/scroll';
+import { clearQuote, setQuote, useQuote } from '@/lib/selection';
 import { formatBytes } from '@/lib/format';
 import { useLibrary } from '@/lib/library';
 import { splitPages } from '@/lib/pages';
@@ -136,6 +137,32 @@ export default function DocumentPage() {
     return () => clearTimeout(done);
   }, [citation, content, editing, viewing, versionNo, load]);
 
+  // Selecting text in the document attaches it to the chat box as the passage the next
+  // question is about. The selection stays marked (CSS highlight) while attached, even
+  // after the click into the chat box clears the browser's own selection.
+  const quote = useQuote([id]);
+  const quoteRange = useRef<Range | null>(null);
+  const takeSelection = () => {
+    const root = textRef.current;
+    const sel = window.getSelection();
+    if (!root || !sel || sel.isCollapsed || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    if (!root.contains(range.commonAncestorContainer)) return;
+    quoteRange.current = range.cloneRange();
+    setQuote({ documentId: id, text: sel.toString() });
+  };
+  useEffect(() => {
+    if (typeof CSS === 'undefined' || !('highlights' in CSS)) return;
+    if (quote && quoteRange.current) {
+      CSS.highlights.set('sealdoc-quote', new Highlight(quoteRange.current));
+    } else {
+      CSS.highlights.delete('sealdoc-quote');
+      quoteRange.current = null;
+    }
+  }, [quote]);
+  // Leaving the document drops its selection.
+  useEffect(() => clearQuote, [id]);
+
   const startChat = async () => {
     const res = await api.post<{ conversation: Conversation }>('/conversations', {
       documentIds: [id],
@@ -247,7 +274,15 @@ export default function DocumentPage() {
           ) : content === null ? (
             <p className="text-muted">Opening…</p>
           ) : (
-            <div ref={textRef} className="flex flex-col gap-6" data-testid="document-text">
+            <div
+              ref={textRef}
+              className="flex flex-col gap-6"
+              data-testid="document-text"
+              onPointerUp={takeSelection}
+              onKeyUp={(e) => {
+                if (e.shiftKey) takeSelection();
+              }}
+            >
               {pages.map((p, i) => (
                 <section key={i} id={p.page ? `page-${p.page}` : undefined} className="scroll-mt-6">
                   {p.page !== null && (
@@ -269,8 +304,14 @@ export default function DocumentPage() {
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
                 <p className="text-muted">
-                  Ask questions about this document or ask the AI to suggest edits.
+                  Ask questions about this document or ask the AI to suggest edits. Select text to
+                  ask about that part.
                 </p>
+                {quote && (
+                  <div className="w-full text-left">
+                    <QuoteCard quote={quote} onRemove={clearQuote} />
+                  </div>
+                )}
                 <Button
                   onClick={() =>
                     void startChat().catch((err: unknown) => setError(errorMessage(err)))

@@ -29,6 +29,8 @@ export class FakeProvider implements ChatProvider, EmbeddingProvider, OcrProvide
   readonly embeddingModel = 'fake-embedding';
   readonly dimensions = DIMENSIONS;
 
+  /** The last answer request, so tests can check what the model was sent. */
+  lastRequest: ChatRequest | null = null;
   /** Set by tests to script the next answer: text, optionally a tool call, or a failure. */
   script: { text?: string; tool?: { name: string; arguments: unknown }; fail?: Error } | null =
     null;
@@ -58,6 +60,7 @@ export class FakeProvider implements ChatProvider, EmbeddingProvider, OcrProvide
       yield { type: 'usage', inputTokens: 40, outputTokens: 6, cachedTokens: 0 };
       return;
     }
+    this.lastRequest = request;
     const scripted = this.script;
     this.script = null;
     if (scripted?.fail) throw scripted.fail;

@@ -200,6 +200,11 @@ export interface MessageDoc {
   role: 'user' | 'assistant';
   contentEnc: EncryptedField;
   mentionedDocumentIds: ObjectId[];
+  /**
+   * Questions only: text the user selected in a document to ask about it, encrypted with
+   * the user's fields key like the message. Missing on messages stored before quotes.
+   */
+  quote?: { documentId: ObjectId; textEnc: EncryptedField } | null;
   citations: Citation[];
   proposal: EditProposal | null;
   provider: AiProvider | null;
