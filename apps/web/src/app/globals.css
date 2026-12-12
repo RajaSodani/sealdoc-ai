@@ -1,0 +1,26 @@
+@import 'tailwindcss';
+
+/* SealdocAI theme tokens (full UI theme arrives in part 5). */
+@theme {
+  --color-bg: #f5f3ed;
+  --color-card: #ffffff;
+  --color-sunk: #f8f6f1;
+  --color-ink: #1f232b;
+  --color-muted: #5f6670;
+  --color-line: #e6e1d7;
+  --color-navy: #26374f;
+  --color-navy-dark: #1a2639;
+  --color-gold: #b08d4f;
+  --color-gold-ink: #86692f;
+  --color-ok: #1f7a52;
+  --color-bad: #a23b3b;
+  --color-info: #4a6489;
+  --font-serif: Georgia, 'Times New Roman', serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
