@@ -54,13 +54,16 @@ or work before launch.
 
 ## Money
 
-| Control                                                                                                                        | How it is checked                                         | Status   |
-| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | -------- |
-| Credits are reserved before a model call, so parallel chats cannot overspend                                                   | `credits.test.ts` "parallel reservations never overspend" | Verified |
-| Each charge is recorded once (unique idempotency key); a retried settle records nothing                                        | `credits.test.ts`                                         | Verified |
-| The ledger always sums to the balance                                                                                          | `credits.test.ts`, `chat.test.ts`                         | Verified |
-| Running out of credits gives a clear 402 and stores nothing                                                                    | `chat.test.ts`                                            | Verified |
-| Every new account starts with credits (`SIGNUP_CREDITS`, default 500; the app refuses to start with 0), recorded in the ledger | `auth.test.ts`, `env.test.ts`                             | Verified |
+| Control                                                                                                                                                                                                                               | How it is checked                                              | Status   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------- |
+| Credits are reserved before a model call, so parallel chats cannot overspend                                                                                                                                                          | `credits.test.ts` "parallel reservations never overspend"      | Verified |
+| Each charge is recorded once (unique idempotency key); a retried settle records nothing                                                                                                                                               | `credits.test.ts`                                              | Verified |
+| The ledger always sums to the balance                                                                                                                                                                                                 | `credits.test.ts`, `chat.test.ts`                              | Verified |
+| Running out of credits gives a clear 402 and stores nothing                                                                                                                                                                           | `chat.test.ts`                                                 | Verified |
+| Every new account starts with credits (`SIGNUP_CREDITS`, default 500; the app refuses to start with 0), recorded in the ledger                                                                                                        | `auth.test.ts`, `env.test.ts`                                  | Verified |
+| Admin account from `ADMIN_EMAIL` / `ADMIN_PASSWORD`: created or updated on start (role, active status, password); a password change signs it out everywhere; the example password is refused in production; the email is never logged | `auth.test.ts` "admin account from ADMIN_EMAIL", `env.test.ts` | Verified |
+| Chat titles come from the model, are cleaned (one line, 60 characters at most), stored encrypted, and charged with the answer; a failed title keeps the placeholder                                                                   | `chat.test.ts` "chat titles"                                   | Verified |
+| AI provider errors keep only a short code (never the message, which can quote the key); users see a plain reason and are not charged                                                                                                  | `ai.test.ts`, `chat.test.ts` "when the AI provider fails"      | Verified |
 
 ## Deletion
 

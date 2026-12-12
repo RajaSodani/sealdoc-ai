@@ -18,6 +18,8 @@ export interface ChatRequest {
   messages: ChatMessage[];
   tools?: ToolSpec[];
   maxOutputTokens?: number;
+  /** What the call is for. A `title` call is short and runs without reasoning. */
+  purpose?: 'answer' | 'summary' | 'title';
   signal?: AbortSignal;
 }
 

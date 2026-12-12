@@ -1,14 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { MongoServerError } from 'mongodb';
 import { z } from 'zod';
-import { createUserKey } from '@sealdoc/crypto';
 import { collection, ObjectId, type UserDoc, type WithId } from '@sealdoc/db';
-import { DEFAULT_MODEL } from '@sealdoc/shared';
 import { audit } from '../audit';
 import { hashIp, type AppContext } from '../context';
 import { HttpError, parse } from '../http/errors';
+import { createAccount } from './accounts';
 import { authOf, requireAuth } from './middleware';
 import {
   PASSWORD_MAX,
@@ -117,60 +115,13 @@ export function authRoutes(ctx: AppContext): Router {
         throw new HttpError(400, 'captcha_failed');
       }
 
-      const userId = new ObjectId();
-      const { stored } = await createUserKey(ctx.keys, userId.toHexString());
-      const now = new Date();
-      const signup = ctx.env.SIGNUP_CREDITS;
-      const user: WithId<UserDoc> = {
-        _id: userId,
+      const user = await createAccount(ctx, {
         email: body.email,
-        passwordHash: await hashPassword(body.password),
-        emailVerifiedAt: null,
+        password: body.password,
         role: 'user',
-        status: 'active',
-        credits: { balance: signup, reserved: 0 },
-        keys: stored,
-        labels: [],
-        security: { failedLogins: 0, lockedUntil: null, mfa: { enabled: false } },
-        preferences: { defaultModel: DEFAULT_MODEL },
-        lastLoginAt: now,
-        createdAt: now,
-        updatedAt: now,
-      };
-
-      // The account and its signup credits are written together or not at all.
-      const session = ctx.mongo.client.startSession();
-      try {
-        await session.withTransaction(async () => {
-          await users.insertOne(user, { session });
-          if (signup > 0) {
-            await collection(ctx.mongo.db, 'creditTransactions').insertOne(
-              {
-                _id: new ObjectId(),
-                userId,
-                type: 'signup_grant',
-                amount: signup,
-                balanceAfter: signup,
-                ref: null,
-                model: null,
-                tokens: null,
-                multiplier: null,
-                actorId: null,
-                note: null,
-                idempotencyKey: `signup:${userId.toHexString()}`,
-                createdAt: now,
-              },
-              { session },
-            );
-          }
-        });
-      } catch (err) {
-        if (err instanceof MongoServerError && err.code === 11000)
-          throw new HttpError(409, 'email_taken');
-        throw err;
-      } finally {
-        await session.endSession();
-      }
+      });
+      const userId = user._id;
+      const signup = ctx.env.SIGNUP_CREDITS;
 
       await audit(ctx, req, {
         action: 'auth.register',

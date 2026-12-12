@@ -31,8 +31,10 @@ import {
   checkCitations,
   estimateTokens,
   PROPOSE_EDIT,
+  cleanTitle,
   summaryPrompt,
   systemPrompt,
+  titlePrompt,
 } from './prompt';
 import { retrieve, type ScopeDoc } from './retrieval';
 import {
@@ -169,6 +171,45 @@ interface AnswerInput {
   keys: UserKeys;
   regeneratedFromId: ObjectId | null;
   variant: number;
+  /** First question of the chat: ask the model for a title alongside the answer. */
+  nameIt: boolean;
+}
+
+const TITLE_OUTPUT_TOKENS = 24;
+
+/**
+ * Asks the model for a short chat title from the first question. Never throws: any
+ * failure (or 15 s without an answer) leaves the placeholder title in place.
+ */
+async function makeTitle(
+  provider: ChatProvider,
+  model: string,
+  question: string,
+  signal: AbortSignal,
+): Promise<{ title: string; inputTokens: number; outputTokens: number } | null> {
+  try {
+    const p = titlePrompt(question);
+    let text = '';
+    let inputTokens = 0;
+    let outputTokens = 0;
+    for await (const ev of provider.chat({
+      model,
+      ...p,
+      purpose: 'title',
+      maxOutputTokens: TITLE_OUTPUT_TOKENS,
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    })) {
+      if (ev.type === 'text') text += ev.delta;
+      if (ev.type === 'usage') {
+        inputTokens += ev.inputTokens;
+        outputTokens += ev.outputTokens;
+      }
+    }
+    const title = cleanTitle(text);
+    return title ? { title, inputTokens, outputTokens } : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -268,6 +309,10 @@ async function streamAnswer(ctx: AppContext, req: Request, res: Response, input:
   res.on('close', () => {
     if (!res.writableFinished) abort.abort();
   });
+  // The title is made alongside the answer, so it adds almost no waiting.
+  const titling = input.nameIt
+    ? makeTitle(provider, model._id, input.question.content, abort.signal)
+    : null;
 
   let inputTokens = 0;
   let outputTokens = 0;
@@ -377,6 +422,11 @@ async function streamAnswer(ctx: AppContext, req: Request, res: Response, input:
   // Usage the provider did not report is estimated, so no answer is free by accident.
   if (!inputTokens) inputTokens = promptTokens;
   if (!outputTokens) outputTokens = Math.ceil(text.length / 4);
+  const named = titling ? await titling : null;
+  if (named) {
+    inputTokens += named.inputTokens;
+    outputTokens += named.outputTokens;
+  }
   const checked = checkCitations(text, sources);
   const charged =
     (await settleCredits(ctx.mongo, {
@@ -404,6 +454,7 @@ async function streamAnswer(ctx: AppContext, req: Request, res: Response, input:
     },
   );
   const convSet: Record<string, unknown> = { lastMessageAt: new Date() };
+  if (named) convSet.titleEnc = sealText(keys.fields, conv._id, 'titleEnc', named.title, 'c');
   if (summaryUpdate) {
     convSet.summaryEnc = sealText(keys.fields, conv._id, 'summaryEnc', summaryUpdate.text, 'c');
     convSet.summaryThroughMessageId = summaryUpdate.through;
@@ -632,6 +683,7 @@ export function chatRoutes(ctx: AppContext): Router {
           keys,
           regeneratedFromId: null,
           variant: 1,
+          nameIt: !conv.titleEnc,
         });
       } catch (err) {
         // Nothing was streamed (e.g. too few credits): take the question back out.
@@ -699,6 +751,7 @@ export function chatRoutes(ctx: AppContext): Router {
         keys,
         regeneratedFromId: original._id,
         variant: variants + 1,
+        nameIt: false,
       });
     } finally {
       docs.forEach((d) => wipe(d.dek));

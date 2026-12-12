@@ -64,7 +64,10 @@ export class OpenAIProvider implements ChatProvider, EmbeddingProvider, OcrProvi
         // GPT-6 models refuse function tools on Chat Completions while reasoning is on
         // ("Function tools with reasoning_effort are not supported"), so answers that
         // offer the edit tool run with reasoning off.
-        ...(request.tools?.length ? { reasoning_effort: 'none' } : {}),
+        // A title is a few words: reasoning would spend the small token budget on thinking.
+        ...(request.tools?.length || request.purpose === 'title'
+          ? { reasoning_effort: 'none' }
+          : {}),
         ...(request.tools?.length
           ? {
               tools: request.tools.map((t) => ({

@@ -2,6 +2,7 @@ import { assertReplicaSet, connectMongo, ensureIndexes, NotReplicaSetError } fro
 import { EnvError, createLogger, loadApiEnv } from '@sealdoc/shared';
 import { removeAbandonedUploads } from '@sealdoc/storage';
 import { createApp } from './app';
+import { ensureAdminFromEnv } from './auth/accounts';
 import { createContext } from './context';
 
 const bootLog = createLogger('api');
@@ -19,6 +20,9 @@ async function main() {
   const ctx = createContext(env, mongo);
   // Fail at startup, not on the first request, if the master key cannot be read.
   await ctx.keys.current();
+  // The administrator from ADMIN_EMAIL / ADMIN_PASSWORD, if set. Never logs the email.
+  const admin = await ensureAdminFromEnv(ctx);
+  if (admin !== 'skipped') ctx.log.info('admin account from environment', { result: admin });
 
   const port = env.PORT ?? env.API_PORT;
   const server = createApp({ ctx }).listen(port, () => {

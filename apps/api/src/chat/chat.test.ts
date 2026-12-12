@@ -15,7 +15,7 @@ import {
   type Harness,
 } from '../test/harness';
 import { applyChanges, EditError } from './edits';
-import { checkCitations } from './prompt';
+import { checkCitations, cleanTitle } from './prompt';
 
 let h: Harness;
 beforeAll(async () => {
@@ -97,7 +97,7 @@ describe('chat', () => {
     expect(await ledgerTotal(h.t.conn, userId)).toBe(user.credits.balance);
 
     const read = (await a.agent.get(`/conversations/${conv.id}`).expect(200)).body;
-    expect(read.conversation.title).toBe('How much is the deposit?');
+    expect(read.conversation.title).toBe('Deposit'); // named by the (offline) model
     expect(read.messages.map((m: { role: string }) => m.role)).toEqual(['user', 'assistant']);
   });
 
@@ -415,5 +415,38 @@ describe('when the AI provider fails', () => {
     const after = await credits();
     expect(after.balance).toBe(before);
     expect(after.reserved).toBe(0);
+  });
+});
+
+describe('chat titles', () => {
+  it('names a chat from its first question with the model, once', async () => {
+    const a = await signedInAgent(h.app);
+    const lease = await readyDoc(a, LEASE, 'lease.md');
+    const conv = (
+      await send(a, 'post', '/conversations')
+        .send({ documentIds: [lease.id] })
+        .expect(201)
+    ).body.conversation;
+    await ask(a, conv.id, 'How much is the deposit for this lease?');
+    const title = async () =>
+      (await a.agent.get(`/conversations/${conv.id}`).expect(200)).body.conversation.title;
+    // The offline model titles from the question's content words.
+    expect(await title()).toBe('Deposit lease');
+    await ask(a, conv.id, 'Who is the landlord?');
+    expect(await title()).toBe('Deposit lease');
+    // Stored encrypted, never as plain text.
+    const raw = await collection(h.t.db, 'conversations').findOne({
+      _id: new ObjectId(conv.id as string),
+    });
+    expect(JSON.stringify(raw)).not.toContain('Deposit lease');
+  });
+
+  it('cleans what the model returns', () => {
+    expect(cleanTitle('"Lease Deposit Terms."')).toBe('Lease Deposit Terms');
+    expect(cleanTitle('Title: Hotel cap\nextra line')).toBe('Hotel cap');
+    expect(cleanTitle('  ')).toBeNull();
+    const long = cleanTitle('word '.repeat(30));
+    expect(long?.length).toBeLessThanOrEqual(61);
+    expect(long?.endsWith('…')).toBe(true);
   });
 });

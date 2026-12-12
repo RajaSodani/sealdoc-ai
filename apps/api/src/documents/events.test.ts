@@ -61,24 +61,26 @@ describe('processing status events', () => {
           { port, path: `/documents/${id}/events`, headers: { cookie } },
           (res) => {
             let text = '';
-            let changed = false;
+            let step = 0;
             res.on('data', (chunk: Buffer) => {
               text += chunk.toString();
-              // Change the document only once the stream is open and has sent the current state.
-              if (!changed && text.includes('event: status')) {
-                changed = true;
-                void (async () => {
-                  await setDoc(id, {
-                    status: 'processing',
-                    'processing.stage': 'extract',
-                    'processing.progress': 50,
-                  });
-                  await setDoc(id, {
-                    status: 'ready',
-                    'processing.stage': null,
-                    'processing.progress': 100,
-                  });
-                })();
+              // One change at a time, each once the stream has sent the previous state: the
+              // stream reports a document's latest state, so two quick changes can arrive
+              // as one (which the browser handles; this test checks each step).
+              if (step === 0 && text.includes('event: status')) {
+                step = 1;
+                void setDoc(id, {
+                  status: 'processing',
+                  'processing.stage': 'extract',
+                  'processing.progress': 50,
+                });
+              } else if (step === 1 && text.includes('"status":"processing"')) {
+                step = 2;
+                void setDoc(id, {
+                  status: 'ready',
+                  'processing.stage': null,
+                  'processing.progress': 100,
+                });
               }
             });
             res.on('end', () =>

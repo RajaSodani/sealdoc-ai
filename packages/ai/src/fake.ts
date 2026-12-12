@@ -49,6 +49,15 @@ export class FakeProvider implements ChatProvider, EmbeddingProvider, OcrProvide
   }
 
   async *chat(request: ChatRequest): AsyncIterable<ChatEvent> {
+    // Titles never use the test script, which belongs to the answer running alongside.
+    if (request.purpose === 'title') {
+      // Offline titles: the question's first few content words, capitalised.
+      const picked = words(request.messages.at(-1)?.content ?? '').slice(0, 5);
+      const title = picked.join(' ').replace(/^./, (c) => c.toUpperCase()) || 'New chat';
+      yield { type: 'text', delta: title };
+      yield { type: 'usage', inputTokens: 40, outputTokens: 6, cachedTokens: 0 };
+      return;
+    }
     const scripted = this.script;
     this.script = null;
     if (scripted?.fail) throw scripted.fail;

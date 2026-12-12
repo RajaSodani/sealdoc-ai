@@ -137,3 +137,55 @@ test('edit a document by hand: review the redline, save a new version', async ({
   await discard.getByRole('button', { name: 'Discard changes' }).click();
   await expect(page.getByTestId('document-text')).toContainText('28 days');
 });
+
+test('chat page: folder option only with folders, empty folders cannot start a chat, chats delete from the list', async ({
+  page,
+}) => {
+  page.on('dialog', (d) => {
+    throw new Error(`Unexpected browser ${d.type()}: ${d.message()}`);
+  });
+  await register(page);
+  await page.getByLabel('Choose files to upload').setInputFiles({
+    name: 'notes.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('The launch is on 3 March.\n'),
+  });
+  const row = page.getByTestId('document-row').filter({ hasText: 'notes' });
+  await expect(row.getByTestId('document-status')).toHaveText('Ready', { timeout: 30_000 });
+
+  // No folders yet: no folder option.
+  await page.getByRole('link', { name: 'Chat', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'A whole folder' })).toHaveCount(0);
+
+  // An empty folder can be picked but cannot start a chat.
+  await page.getByRole('button', { name: '+ New folder' }).click();
+  const d = page.getByRole('dialog', { name: 'New folder' });
+  await d.getByLabel('Folder name').fill('Empty');
+  await d.getByRole('button', { name: 'Create folder' }).click();
+  await page.goto('/chat');
+  await page.getByRole('radio', { name: 'A whole folder' }).click();
+  await page.getByLabel('Folder (with its subfolders)').selectOption({ label: 'Empty (empty)' });
+  await expect(page.getByTestId('folder-empty')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start chat' })).toBeDisabled();
+
+  // A chat on the document, then delete it from the list.
+  await page.getByRole('radio', { name: 'Pick documents' }).click();
+  await page.getByRole('checkbox', { name: 'notes' }).check();
+  await page.getByRole('button', { name: 'Start chat' }).click();
+  await page.getByLabel('Your question').fill('When is the launch?');
+  await page.keyboard.press('Enter');
+  await expect(
+    page.getByTestId('assistant-message').getByTestId('citation-chip').first(),
+  ).toBeVisible({
+    timeout: 20_000,
+  });
+  await page.goto('/chat');
+  const chat = page.getByTestId('chat-row').first();
+  await expect(chat).toContainText('Launch');
+  await chat.getByRole('button', { name: /^Delete chat/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Delete this chat?' })
+    .getByRole('button', { name: 'Delete chat' })
+    .click();
+  await expect(page.getByTestId('chat-row')).toHaveCount(0);
+});

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EXAMPLE_MASTER_KEY } from './constants';
+import { EXAMPLE_ADMIN_PASSWORD, EXAMPLE_MASTER_KEY } from './constants';
 
 const port = z.coerce.number().int().min(1).max(65535);
 
@@ -39,6 +39,16 @@ export const serverEnvSchema = z
     // Sessions (API only).
     /** Signs access tokens. 32+ random characters: openssl rand -base64 48 */
     JWT_SECRET: z.string().min(32, 'must be at least 32 characters').optional(),
+    /**
+     * The administrator account, created (or kept in sync) when the API starts: the
+     * account gets the admin role and this password. Set both or neither.
+     */
+    ADMIN_EMAIL: z.string().trim().toLowerCase().pipe(z.email().max(254)).optional(),
+    ADMIN_PASSWORD: z
+      .string()
+      .min(12, 'must be at least 12 characters')
+      .max(128, 'must be at most 128 characters')
+      .optional(),
     /** Credits every new account starts with. Never 0: each sign-up gets some to try the app. */
     SIGNUP_CREDITS: z.coerce
       .number()
@@ -107,6 +117,8 @@ export const serverEnvSchema = z
     );
 
     need('OPENAI_API_KEY', env.AI_PROVIDER === 'openai', 'is required when AI_PROVIDER=openai');
+    need('ADMIN_PASSWORD', Boolean(env.ADMIN_EMAIL), 'is required when ADMIN_EMAIL is set');
+    need('ADMIN_EMAIL', Boolean(env.ADMIN_PASSWORD), 'is required when ADMIN_PASSWORD is set');
 
     if (env.NODE_ENV !== 'production') return;
     if (env.AI_PROVIDER === 'fake') {
@@ -125,6 +137,13 @@ export const serverEnvSchema = z
     }
     if (env.WORKER_URL.startsWith('http://')) {
       ctx.addIssue({ code: 'custom', path: ['WORKER_URL'], message: 'production needs https' });
+    }
+    if (env.ADMIN_PASSWORD === EXAMPLE_ADMIN_PASSWORD) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ADMIN_PASSWORD'],
+        message: 'is the example password; production needs its own',
+      });
     }
     if (env.MASTER_KEY?.trim() === EXAMPLE_MASTER_KEY) {
       ctx.addIssue({

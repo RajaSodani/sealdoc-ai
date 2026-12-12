@@ -11,6 +11,7 @@ import {
   uniqueEmail,
   type Harness,
 } from '../test/harness';
+import { ensureAdminFromEnv } from './accounts';
 import { MAX_FAILED_LOGINS } from './routes';
 import { REFRESH_COOKIE } from './tokens';
 
@@ -393,5 +394,39 @@ describe('abuse limits', () => {
       type: 'signup_grant',
     });
     expect(grant?.amount).toBe(res.body.user.credits.balance);
+  });
+});
+
+describe('admin account from ADMIN_EMAIL and ADMIN_PASSWORD', () => {
+  it('creates the admin, leaves it alone on restart, and follows a password change', async () => {
+    const email = uniqueEmail('boss');
+    const first = 'first admin password 1';
+    const a = await startHarness({ env: { ADMIN_EMAIL: email, ADMIN_PASSWORD: first } });
+    try {
+      expect(await ensureAdminFromEnv(a.ctx)).toBe('created');
+      expect(await ensureAdminFromEnv(a.ctx)).toBe('unchanged');
+      const login = (password: string) =>
+        request(a.app).post('/auth/login').set('Origin', WEB_ORIGIN).send({ email, password });
+      const ok = await login(first).expect(200);
+      expect(ok.body.user.role).toBe('admin');
+      expect(ok.body.user.credits.balance).toBeGreaterThan(0);
+
+      // Restart with a new password in the environment: password, role and status follow it.
+      const second = 'second admin password 2';
+      const restarted = { ...a.ctx, env: { ...a.ctx.env, ADMIN_PASSWORD: second } };
+      await collection(a.t.db, 'users').updateOne(
+        { email },
+        { $set: { role: 'user', status: 'suspended' } },
+      );
+      expect(await ensureAdminFromEnv(restarted)).toBe('updated');
+      await login(first).expect(401);
+      expect((await login(second).expect(200)).body.user.role).toBe('admin');
+    } finally {
+      await a.stop();
+    }
+  });
+
+  it('does nothing when the variables are not set', async () => {
+    expect(await ensureAdminFromEnv(h.ctx)).toBe('skipped');
   });
 });

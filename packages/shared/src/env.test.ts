@@ -36,6 +36,21 @@ describe('loadServerEnv', () => {
     expect(() => loadServerEnv({ ...LOCAL, SIGNUP_CREDITS: '0' })).toThrow(/SIGNUP_CREDITS/);
   });
 
+  it('takes the admin account from ADMIN_EMAIL and ADMIN_PASSWORD, both or neither', () => {
+    const env = loadServerEnv({
+      ...LOCAL,
+      ADMIN_EMAIL: ' Admin@Example.com ',
+      ADMIN_PASSWORD: 'a long enough password',
+    });
+    expect(env.ADMIN_EMAIL).toBe('admin@example.com');
+    expect(() => loadServerEnv({ ...LOCAL, ADMIN_EMAIL: 'admin@example.com' })).toThrow(
+      /ADMIN_PASSWORD/,
+    );
+    expect(() =>
+      loadServerEnv({ ...LOCAL, ADMIN_EMAIL: 'admin@example.com', ADMIN_PASSWORD: 'short' }),
+    ).toThrow(/ADMIN_PASSWORD/);
+  });
+
   it('coerces ports from strings', () => {
     expect(loadServerEnv({ ...LOCAL, API_PORT: '5050' }).API_PORT).toBe(5050);
   });

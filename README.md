@@ -1,118 +1,155 @@
+<div align="center">
+
 # SealdocAI
 
-A private document vault with an AI assistant. Users upload documents (PDF, DOCX, XLSX, PPTX, TXT, MD, CSV, up to 100 MB), every file and its extracted text is encrypted with a key unique to that user, and a chatbot answers questions about one file, several files or a folder, with page citations.
+**A private document vault with an AI assistant.**
+Upload contracts, policies and reports, ask questions with page-level citations, and edit them with AI suggestions you approve. Every file is encrypted with a key unique to its owner.
 
-## Repository layout
+[Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Security](#security) · [Configuration](#configuration) · [Setup guide](docs/setup.md)
 
-```
-apps/
-  web/       Next.js + Tailwind frontend (Firebase App Hosting)
-  api/       Express REST + SSE API (Cloud Run)
-  worker/    Background jobs: extraction, OCR, embeddings, purge (Cloud Run + Cloud Tasks)
-packages/
-  shared/    Constants, environment validation, the redacting logger, shared types
-  db/        MongoDB connection, collection types, indexes and the user-scoped data layer
-  crypto/    Envelope encryption: master key, user keys, document keys, fields, segments, blind index
-  storage/   Encrypted files in GridFS (one encrypted segment per chunk), versions, upload cleanup
-  jobs/      Job queues (Cloud Tasks, local HTTP, in-memory) and worker authentication
-  ingest/    Text extraction to Markdown with page markers, PDF page rendering for OCR, chunking
-  ai/        AI providers (OpenAI, Anthropic, and an offline fake for tests): chat, embeddings, OCR
-  config/    Shared tsconfig and ESLint settings
-docs/
-  deploy-staging.md   One-time Google Cloud setup and how staging deploys
-  security.md         Security controls and how each one is checked
-  operations.md       Backups, key-recovery drill, nightly purge, load test results
-scripts/
-  load-test.mjs       Concurrent large uploads against a running stack
-```
+<br />
 
-## Requirements
+![A document with its AI chat: answers cite the page they came from](docs/screenshots/document-chat.png)
 
-- Node.js 22 (see `.nvmrc`)
-- pnpm 10 (`corepack enable` picks the version pinned in `package.json`)
-- Docker, for the local MongoDB
+</div>
 
-## First run
+## Features
+
+- **Large documents, many formats.** PDF, DOCX, XLSX, PPTX, TXT, MD and CSV up to 100 MB, uploaded in resumable parts with a checksum on each. Scanned PDF pages are read with OCR.
+- **Answers with citations.** Ask about one document, several, or a whole folder. Every claim links to the page it came from, and answers stream in as they are written.
+- **Edits you approve.** The assistant proposes exact changes, shown as a redline. Accept to save a new version, or edit the text yourself with a review step before saving. Every version is kept and can be restored.
+- **Encrypted per user.** Files, extracted text, search indexes, chat messages and even folder names are encrypted with keys derived for each user and each document. The database never holds document content in readable form.
+- **Library tools.** Folders, coloured labels, rename, move, and soft delete with a scheduled purge that erases every trace, keys included.
+- **Chats named by AI.** Each conversation gets a short title from its first question, as modern chat apps do.
+- **Credits and administration.** Per-answer credit charging with a ledger, an admin console for users, credits, usage, model prices and an audit log, and an administrator account bootstrapped from the environment.
+- **Provider choice.** OpenAI by default, Anthropic Claude as an option, and an offline mode that needs no API key, for development and tests.
+
+## Screenshots
+
+| Library                                                                  | Chat across a folder                                                          |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| ![Library with folders and labels](docs/screenshots/library.png)         | ![Folder chat with an AI-generated title](docs/screenshots/chat.png)          |
+| **AI edit suggestion**                                                   | **Reviewing a hand edit**                                                     |
+| ![Suggested edit shown as a redline](docs/screenshots/edit-proposal.png) | ![Review dialog with changes before saving](docs/screenshots/edit-review.png) |
+| **Chats**                                                                | **Admin: models and prices**                                                  |
+| ![Chat list with AI titles and delete](docs/screenshots/chat-list.png)   | ![Admin models tab](docs/screenshots/admin-models.png)                        |
+
+## Quick start
+
+Requirements: **Node.js 22+**, **pnpm 10** (`corepack enable`) and **Docker**.
 
 ```bash
-cp .env.example .env
+git clone <your-repository-url> sealdoc-ai && cd sealdoc-ai
 pnpm install
+cp .env.example .env
 pnpm db:up
 pnpm dev
 ```
 
-## Commands
+Open **http://localhost:3000** and sign in with the `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`.
 
-| Command                                            | What it does                                                                               |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `pnpm install`                                     | Install all dependencies                                                                   |
-| `pnpm db:up`                                       | Start local MongoDB (Docker, one-node replica set)                                         |
-| `pnpm db:down`                                     | Stop local MongoDB (data stays in a Docker volume)                                         |
-| `pnpm dev`                                         | Start web (port 3000), API (4000) and worker (4100) together                               |
-| `pnpm lint`                                        | ESLint in every package                                                                    |
-| `pnpm typecheck`                                   | TypeScript checks in every package                                                         |
-| `pnpm test`                                        | Vitest in every package                                                                    |
-| `pnpm build`                                       | Production build of every app                                                              |
-| `pnpm format`                                      | Format the repo with Prettier                                                              |
-| `pnpm --filter @sealdoc/web e2e`                   | Playwright tests against a running stack (`E2E_BASE_URL`, default `http://localhost:3000`) |
-| `pnpm --filter @sealdoc/api admin:promote <email>` | Give an existing account the admin role (`--demote` takes it away)                         |
-| `pnpm --filter @sealdoc/worker drill [n]`          | Key-recovery drill: open `n` sampled documents with the current master key                 |
-| `node scripts/load-test.mjs --users 3 --mb 100`    | Upload large files from several users at once and time processing                          |
+The default configuration runs fully offline with a built-in demo model, so you can explore every screen without an API key. To get real answers, set `AI_PROVIDER=openai` and `OPENAI_API_KEY` in `.env` and restart.
 
-Once `pnpm dev` is running, `/health` on ports 4000 and 4100 says the process is up and `/ready` says it can reach MongoDB.
+The [setup guide](docs/setup.md) covers every step in detail, including secrets, real AI, tests and troubleshooting.
 
-Tests need no running database: `packages/db` starts an in-memory MongoDB replica set (downloaded once, then cached). Sample PDF, DOCX, XLSX and PPTX files are generated during the tests, so the repo holds no binary fixtures.
+## How it works
 
-## How a document flows
+```mermaid
+flowchart LR
+    B[Browser<br/>Next.js] -- "HTTPS, cookies + CSRF" --> A[API<br/>Express]
+    A -- "encrypted parts" --> G[(MongoDB<br/>GridFS)]
+    A -- "job: ids only" --> Q{{Job queue<br/>Cloud Tasks / HTTP}}
+    Q --> W[Worker<br/>Express]
+    W -- "extract in sandbox,<br/>OCR, chunk, embed" --> G
+    A -- "question + retrieved passages" --> AI[(OpenAI /<br/>Anthropic)]
+    W -- "embeddings, OCR" --> AI
+```
 
-1. **Upload** (`POST /uploads`, `PUT /uploads/:id/parts/:n`, `POST /uploads/:id/complete`). The browser sends 8 MB parts, each with its SHA-256. The API checks the first bytes against the claimed format, encrypts each 1 MB segment with the document's own key and writes it straight into GridFS. Completing checks the SHA-256 of the whole file. Uploads not finished in 24 hours are removed.
-2. **Queue**. The API queues an `ingest` job holding ids only. Locally it posts to the worker with a shared secret; in the cloud it is a Cloud Task signed with OIDC.
-3. **Extract**. The worker decrypts the file and extracts its text in a worker thread with a time and memory limit and no access to the process's environment. Office files are checked for macros, zip bombs and type mismatches first.
-4. **OCR**. PDF pages with no text are rendered to images in the same sandbox and read by the OCR model (at most `OCR_MAX_PAGES` per document).
-5. **Version 1**. The Markdown text, with `<!-- page: N -->` markers, is stored encrypted with the document key. The web app follows progress on `GET /documents/:id/events` (server-sent events) and reads the text from `GET /documents/:id/content`.
-6. **Chunks and embeddings**. The text is split into overlapping passages, embedded in batches and stored encrypted (text, section path and vector), with HMAC keyword tokens for search.
-7. **Chat**. A conversation covers one document, several, or a folder. Each question finds the best passages (vector similarity plus keyword tokens, decrypted in memory), sends them to the model as data, and streams the answer with page citations. Credits are reserved first and charged once for the tokens used.
-8. **Edits**. The model can propose exact text changes, shown as a redline. Users can also edit the text themselves (Edit on the document page, up to 5 MB of text) and review their changes as a redline before saving. Either way a new version is saved and re-indexed; older versions can be viewed and restored.
-9. **Delete and purge**. Deleting hides a document at once; after `PURGE_AFTER_DAYS` the nightly purge removes every trace, its key included.
+1. **Upload.** The browser sends 8 MB parts with their SHA-256. The API checks the file type from its first bytes, encrypts each 1 MB segment with the document's own key, and streams it into GridFS.
+2. **Process.** The API queues a job holding ids only. The worker decrypts the file, extracts Markdown text with page markers in a sandboxed worker thread (time and memory limits, no environment access), reads scanned pages with OCR, and refuses macros, zip bombs and mismatched types.
+3. **Index.** The text is split into overlapping passages, embedded in batches, and stored encrypted: text, section path and vector, plus HMAC keyword tokens for search.
+4. **Ask.** Each question retrieves the best passages (vector similarity plus keyword tokens, decrypted in memory), sends them to the model as quoted data, and streams the answer. Citations the model was not given are removed. Credits are reserved first and settled once with the real token usage.
+5. **Edit.** Proposed or hand-made changes become a new version only if the document has not changed meanwhile, then the new text is re-indexed.
+6. **Delete.** Deleting hides a document at once; after `PURGE_AFTER_DAYS` a nightly job erases its files, versions, passages, chat references and its wrapped key.
 
-Failed jobs retry up to 3 times; files that can never be read (password-protected, macros, damaged) fail at once with a reason code, and `POST /documents/:id/retry` queues them again.
+## Security
 
-## AI settings
+Security of sensitive personal data is the primary design goal.
 
-`AI_PROVIDER=fake` (the default) runs everything offline with a simple built-in model, which is what the tests use. Set `AI_PROVIDER=openai` and `OPENAI_API_KEY` for real answers, embeddings and OCR; add `ANTHROPIC_API_KEY` to offer Claude models. Which models users can pick, and their credit prices, are set in Admin, Models. Changing `OPENAI_EMBEDDING_MODEL` or its dimensions means every document must be re-indexed.
+| Area               | Control                                                                                                                                                               |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Encryption at rest | AES-256-GCM envelope encryption: master key, then per-user key, then per-document key. Each ciphertext is bound to its collection, record and field.                  |
+| Key management     | Master key from Secret Manager in the cloud. Purpose-specific subkeys (HKDF) for fields and the search index. A key-recovery drill checks that backups can be opened. |
+| Data isolation     | Every query goes through a user-scoped data layer that adds the owner filter and blocks cross-collection lookups. The database rejects owner-less rows.               |
+| Sessions           | HttpOnly cookies, short-lived access tokens, rotating refresh tokens with reuse detection, CSRF tokens, Argon2id passwords, lockout after repeated failures.          |
+| AI safety          | Retrieved text is passed as data with an anti-injection rule. The model has a single tool (propose an edit), checked against the real text before it is shown.        |
+| Logging            | Ids, counts and error types only: never document text, chat text, names or keys. Admins never see document or chat content.                                           |
+| Production guards  | Refuses to start with example keys or passwords, the offline AI, a database without TLS, or plain-HTTP origins.                                                       |
 
-## Encryption
+Every control and the test that checks it: [docs/security.md](docs/security.md).
 
-A master key (Secret Manager in the cloud, `MASTER_KEY` locally) wraps one key per user, which wraps one key per document. Everything a user writes or uploads is encrypted with AES-256-GCM, with the record and field bound into each ciphertext so values cannot be moved between records. The database holds no file names, titles or document text in plain form. Logs hold ids, counts and error types only.
+## Configuration
 
-## Deploying
+All settings are environment variables, read from `.env` locally. The most important:
 
-`docs/deploy-staging.md` walks through the one-time Google Cloud setup. After that, every push to `main` deploys the API and worker to Cloud Run (`.github/workflows/deploy-staging.yml`), and Firebase App Hosting deploys the web app. Both server images build from the root `Dockerfile` (`--build-arg APP=api` or `APP=worker`).
+| Variable                        | Default           | Purpose                                                                  |
+| ------------------------------- | ----------------- | ------------------------------------------------------------------------ |
+| `AI_PROVIDER`                   | `fake`            | `openai` for real models, `fake` for the offline demo model              |
+| `OPENAI_API_KEY`                |                   | Required with `AI_PROVIDER=openai`. Used for answers, embeddings and OCR |
+| `ANTHROPIC_API_KEY`             |                   | Optional: lets the admin choose a Claude model for answers               |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` |                   | Administrator created or updated on API start                            |
+| `SIGNUP_CREDITS`                | `500`             | Credits each new account starts with                                     |
+| `MASTER_KEY`                    | example key       | 32-byte base64 key wrapping all user keys. Generate your own             |
+| `JWT_SECRET`, `WORKER_SECRET`   | dev values        | Session signing and API-to-worker authentication                         |
+| `MONGODB_URI`                   | local replica set | MongoDB 8 replica set (Atlas in production)                              |
+| `PURGE_AFTER_DAYS`              | `30`              | Days before a deleted document is erased                                 |
+| `OCR_MAX_PAGES`                 | `300`             | Most scanned pages read per document                                     |
 
-## Data access rule
+The full list, with comments, is in [`.env.example`](.env.example).
 
-Route handlers read and write user data only through `forUser(db, userId)` from `@sealdoc/db`, with `userId` taken from the verified session, never from the request. Every query is limited to that user's rows, inserts are stamped with the owner, and the owner can never be changed. MongoDB also rejects any row in a user-owned collection that has no `userId`.
+## Project structure
 
-## Development parts
+```
+apps/
+  web/        Next.js 16 + Tailwind CSS frontend
+  api/        Express REST and server-sent events API
+  worker/     Background jobs: extraction, OCR, indexing, purge
+packages/
+  ai/         OpenAI, Anthropic and offline providers: chat, embeddings, OCR
+  crypto/     Envelope encryption, field encryption, blind index
+  db/         MongoDB connection, schemas, indexes, user-scoped data layer
+  ingest/     Text extraction for every format, PDF page rendering, chunking
+  jobs/       Job queues (Cloud Tasks, HTTP, in-memory) and worker auth
+  storage/    Encrypted GridFS files, versions, chunks, purge
+  shared/     Constants, environment validation, redacting logger
+  config/     Shared TypeScript and ESLint settings
+docs/         Setup, security, operations and deployment guides
+scripts/      Load test
+```
 
-Phase 1 is delivered in 19 reviewable parts:
+## Development
 
-1. Repo scaffold
-2. Config and data layer
-3. Encryption
-4. Auth API (sign-up, sign-in, refresh rotation, lockout, admin reset links)
-5. Web shell and theme (sign-in pages, app shell, nonce CSP)
-6. Staging deploy config (Dockerfile, Cloud Run workflow, App Hosting, structured logs)
-7. Upload API
-8. Worker and job queue
-9. Text extraction
-10. AI provider layer and OCR
-11. Chunks and embeddings
-12. Library UI (folders, labels, upload, document view)
-13. Delete and purge
-14. Credits and model catalogue
-15. Chat backend (retrieval, citations, streaming, summaries)
-16. Chat UI
-17. Edit proposals and versions
-18. Admin console
-19. Hardening and launch check (`docs/security.md`, `docs/operations.md`)
+| Command                                              | What it does                                               |
+| ---------------------------------------------------- | ---------------------------------------------------------- |
+| `pnpm dev`                                           | Web (3000), API (4000) and worker (4100) with live reload  |
+| `pnpm test`                                          | Unit and integration tests (in-memory MongoDB, offline AI) |
+| `pnpm lint` · `pnpm typecheck` · `pnpm format:check` | Static checks                                              |
+| `pnpm build`                                         | Production build of every app                              |
+| `pnpm --filter @sealdoc/web e2e`                     | Playwright browser tests against a running stack           |
+| `pnpm --filter @sealdoc/api admin:promote <email>`   | Give an account the admin role                             |
+| `pnpm --filter @sealdoc/worker drill 20`             | Key-recovery drill on 20 sampled documents                 |
+
+**Tech stack:** TypeScript, Node.js 22, Next.js 16, React 19, Tailwind CSS, Express, MongoDB 8 with GridFS, Turborepo, pnpm, Vitest, Playwright.
+
+## Deployment
+
+The API and worker ship as one Docker image (`--build-arg APP=api` or `APP=worker`) for Cloud Run, with jobs on Cloud Tasks, keys in Secret Manager and MongoDB Atlas. The web app deploys on Firebase App Hosting. A GitHub Actions workflow deploys staging on every push to `main`.
+
+See [docs/deploy-staging.md](docs/deploy-staging.md) for the one-time Google Cloud setup and [docs/operations.md](docs/operations.md) for backups, the key-recovery drill and the purge schedule.
+
+## Documentation
+
+- [Setup guide](docs/setup.md): from a fresh machine to a running app
+- [Security](docs/security.md): controls and how each is verified
+- [Operations](docs/operations.md): backups, key recovery, purge, load testing
+- [Deployment](docs/deploy-staging.md): Google Cloud staging setup

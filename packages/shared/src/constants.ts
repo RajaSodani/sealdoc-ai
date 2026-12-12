@@ -31,3 +31,6 @@ export type SupportedFormat = (typeof SUPPORTED_FORMATS)[number];
  * The API and worker refuse to start in production with it.
  */
 export const EXAMPLE_MASTER_KEY = 'ZGV2LW9ubHktbWFzdGVyLWtleS1kby1ub3QtdXNlISE=';
+
+/** The admin password in .env.example. Production refuses to start with it. */
+export const EXAMPLE_ADMIN_PASSWORD = 'change-me-local-admin-password';
