@@ -18,6 +18,12 @@ describe('worker app', () => {
     expect(res.headers['x-powered-by']).toBeUndefined();
   });
 
+  it('reports not ready when no database is connected', async () => {
+    const res = await request(app).get('/ready');
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ status: 'unavailable' });
+  });
+
   it('returns JSON 404 for unknown routes', async () => {
     const res = await request(app).get('/nope');
     expect(res.status).toBe(404);

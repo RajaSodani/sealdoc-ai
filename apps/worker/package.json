@@ -4,17 +4,19 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts",
     "build": "tsup",
-    "start": "node dist/index.js",
+    "start": "node --env-file-if-exists=../../.env dist/index.js",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "@sealdoc/db": "workspace:*",
     "@sealdoc/shared": "workspace:*",
     "express": "^5.3.0",
-    "helmet": "^9.0.0"
+    "helmet": "^9.0.0",
+    "mongodb": "^7.10.0"
   },
   "devDependencies": {
     "@sealdoc/config": "workspace:*",
