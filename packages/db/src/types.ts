@@ -239,6 +239,13 @@ export interface AiModelDoc {
   multiplier: number;
   creditsPer1kInput: number;
   creditsPer1kOutput: number;
+  /**
+   * What the provider charges, in US dollars per million tokens, so the admin console can
+   * show what a credit costs. Entered by an admin from the provider's price list; null
+   * (or missing, on models stored before this field) until then.
+   */
+  costPer1mInputUsd?: number | null;
+  costPer1mOutputUsd?: number | null;
   contextWindow: number;
   supportsVision: boolean;
   isDefault: boolean;

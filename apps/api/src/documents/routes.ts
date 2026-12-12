@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { contentHmac, segmentCount, wipe } from '@sealdoc/crypto';
+import { contentHmac, decryptText, segmentCount, wipe } from '@sealdoc/crypto';
 import { collection, ObjectId, type DocumentDoc, type UserScope, type WithId } from '@sealdoc/db';
 import { ENCRYPTION_SEGMENT_BYTES, MAX_UPLOAD_BYTES, UPLOAD_PART_BYTES } from '@sealdoc/shared';
 import {
@@ -582,6 +582,45 @@ export function documentRoutes(ctx: AppContext): Router {
         documentId: doc._id.toHexString(),
       });
       res.destroy();
+    } finally {
+      wipe(dek);
+    }
+  });
+
+  /**
+   * One indexed passage, for a citation: its text (page markers removed), the page it
+   * starts on, and whether it belongs to the current version. Passages of older
+   * versions are removed once the new text is indexed, so a stale citation gets 404.
+   */
+  router.get('/:id/passages/:chunkId', async (req, res) => {
+    const auth = authOf(req);
+    const doc = await auth.scope.documents.findOne({
+      _id: objectId(req.params.id),
+      deletedAt: null,
+    });
+    if (!doc) throw new HttpError(404, 'not_found');
+    const chunk = await auth.scope.documentChunks.findOne({
+      _id: objectId(req.params.chunkId),
+      documentId: doc._id,
+    });
+    if (!chunk) throw new HttpError(404, 'not_found');
+    const keys = await keysFor(ctx, auth.userId);
+    const dek = documentKey(keys, doc);
+    try {
+      const text = decryptText(dek, chunk.textEnc, {
+        collection: 'documentChunks',
+        id: chunk._id.toHexString(),
+        field: 'textEnc',
+      });
+      res.set('Cache-Control', 'no-store').json({
+        passage: {
+          documentId: doc._id.toHexString(),
+          title: documentView(keys, doc).title,
+          text: text.replace(/<!-- page: \d+ -->\n*/g, '').trim(),
+          page: chunk.pageStart,
+          current: doc.currentVersionId?.equals(chunk.versionId) ?? false,
+        },
+      });
     } finally {
       wipe(dek);
     }

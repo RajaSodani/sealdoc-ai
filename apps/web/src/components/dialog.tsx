@@ -250,7 +250,7 @@ export function TextInput({
   placeholder?: string | undefined;
   maxLength?: number;
   type?: string;
-  inputMode?: 'numeric' | 'text';
+  inputMode?: 'numeric' | 'decimal' | 'text';
   readOnly?: boolean;
 }) {
   return (

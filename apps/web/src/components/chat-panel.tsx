@@ -159,9 +159,12 @@ export function ChatPanel({
     return () => abort.current?.abort();
   }, [load]);
 
+  // Follow new text: inside the side panel only its own list scrolls, never the page.
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: 'end' });
-  }, [messages]);
+    if (compact && list.current) list.current.scrollTop = list.current.scrollHeight;
+    else bottom.current?.scrollIntoView({ block: 'end' });
+  }, [messages, compact]);
 
   const inScope = conv
     ? docs.filter((d) =>
@@ -264,7 +267,8 @@ export function ChatPanel({
         </p>
       )}
       <div
-        className={`flex flex-col gap-3 ${compact ? 'min-h-0 flex-1 overflow-y-auto pr-1' : ''}`}
+        ref={list}
+        className={`flex flex-col gap-3 ${compact ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1' : ''}`}
         aria-live="polite"
       >
         {messages.length === 0 && (

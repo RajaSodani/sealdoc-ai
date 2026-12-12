@@ -4,7 +4,8 @@ import type { AiModelDoc } from './types';
 
 /**
  * The starting model catalogue. Prices are PLACEHOLDERS: set real credit prices and
- * multipliers in the admin console before launch. Seeding never overwrites a model an
+ * multipliers in the admin console before launch, and enter each provider's own price
+ * there so the console can show what a credit costs. Seeding never overwrites a model an
  * admin has changed; it only adds missing ones.
  */
 export const SEED_MODELS: AiModelDoc[] = [
@@ -15,6 +16,8 @@ export const SEED_MODELS: AiModelDoc[] = [
     multiplier: 1,
     creditsPer1kInput: 1,
     creditsPer1kOutput: 4,
+    costPer1mInputUsd: null,
+    costPer1mOutputUsd: null,
     contextWindow: 400_000,
     supportsVision: true,
     isDefault: true,
@@ -27,6 +30,8 @@ export const SEED_MODELS: AiModelDoc[] = [
     multiplier: 1,
     creditsPer1kInput: 1,
     creditsPer1kOutput: 5,
+    costPer1mInputUsd: null,
+    costPer1mOutputUsd: null,
     contextWindow: 200_000,
     supportsVision: true,
     isDefault: false,

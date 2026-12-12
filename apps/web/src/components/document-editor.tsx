@@ -8,6 +8,7 @@ import { formatBytes } from '@/lib/format';
 import { splitPages } from '@/lib/pages';
 import { ConfirmDialog, Modal } from './dialog';
 import { Markdown } from './markdown';
+import { DiffSummary, DiffView } from './version-compare';
 import { Alert, Button } from './ui';
 
 const encoder = new TextEncoder();
@@ -202,37 +203,13 @@ function ReviewDialog({
       title="Review your changes"
       description={
         <>
-          <span className="font-semibold text-ok">+{diff.addedWords.toLocaleString('en-US')}</span>{' '}
-          words added,{' '}
-          <span className="font-semibold text-bad">
-            −{diff.removedWords.toLocaleString('en-US')}
-          </span>{' '}
-          removed. Saving makes version {nextVersionNo}.
+          <DiffSummary diff={diff} />. Saving makes version {nextVersionNo}.
         </>
       }
       onClose={onClose}
       wide
     >
-      <div
-        className="max-h-[50vh] overflow-y-auto rounded-[var(--radius-btn)] border border-line bg-sunk/50 p-4 font-mono text-[13px] leading-relaxed whitespace-pre-wrap"
-        data-testid="edit-review"
-      >
-        {diff.parts.map((part, i) =>
-          part.kind === 'same' ? (
-            <span key={i} className="text-muted">
-              {part.text}
-            </span>
-          ) : part.kind === 'removed' ? (
-            <del key={i} className="bg-bad/10 text-bad">
-              {part.text}
-            </del>
-          ) : (
-            <ins key={i} className="bg-ok/10 text-ok">
-              {part.text}
-            </ins>
-          ),
-        )}
-      </div>
+      <DiffView diff={diff} testId="edit-review" />
       <p className="text-[13px] text-muted">
         Search and chat use the new text once it is re-indexed, usually within a minute. Pending AI
         suggestions on the old text will be marked out of date.

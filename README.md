@@ -16,12 +16,12 @@ Upload contracts, policies and reports, ask questions with page-level citations,
 ## Features
 
 - **Large documents, many formats.** PDF, DOCX, XLSX, PPTX, TXT, MD and CSV up to 100 MB, uploaded in resumable parts with a checksum on each. Scanned PDF pages are read with OCR.
-- **Answers with citations.** Ask about one document, several, or a whole folder. Every claim links to the page it came from, and answers stream in as they are written.
-- **Edits you approve.** The assistant proposes exact changes, shown as a redline. Accept to save a new version, or edit the text yourself with a review step before saving. Every version is kept and can be restored.
+- **Answers with citations.** Ask about one document, several, or a whole folder. Each citation opens the passage it came from, with the supporting lines highlighted, and can jump to that spot in the document. Answers stream in as they are written.
+- **Edits you approve.** The assistant proposes exact changes, shown as a redline. Accept to save a new version, or edit the text yourself with a review step before saving. Every version is kept and can be compared with any other, or restored.
 - **Encrypted per user.** Files, extracted text, search indexes, chat messages and even folder names are encrypted with keys derived for each user and each document. The database never holds document content in readable form.
 - **Library tools.** Folders, coloured labels, rename, move, and soft delete with a scheduled purge that erases every trace, keys included.
 - **Chats named by AI.** Each conversation gets a short title from its first question, as modern chat apps do.
-- **Credits and administration.** Per-answer credit charging with a ledger, an admin console for users, credits, usage, model prices and an audit log, and an administrator account bootstrapped from the environment.
+- **Credits and administration.** Per-answer credit charging with a ledger, an admin console for users, credits, usage, model prices and an audit log, and an administrator account bootstrapped from the environment. Admins see how credits map to tokens and, with the provider's prices entered, what each credit really costs.
 - **Provider choice.** OpenAI by default, Anthropic Claude as an option, and an offline mode that needs no API key, for development and tests.
 
 ## Screenshots

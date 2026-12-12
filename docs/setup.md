@@ -121,10 +121,10 @@ Other people create their own accounts at http://localhost:3000/register.
 ## 6. Try it out
 
 1. **Library:** drop a PDF, Word, Excel, PowerPoint, text, Markdown or CSV file (up to 100 MB). It shows **Ready** once it has been read and indexed.
-2. **Ask about it:** open the document and select **Start a chat**. Answers cite the page they came from; select a citation to jump there.
-3. **Edit it:** select **Edit** to change the text yourself and review the changes before saving, or ask the AI for an edit and accept or reject its suggestion. Every change is a new version under **Versions**.
+2. **Ask about it:** open the document and select **Start a chat**. Answers cite their sources: select a citation to read the passage, then **Show in document** to see it highlighted in place.
+3. **Edit it:** select **Edit** to change the text yourself and review the changes before saving, or ask the AI for an edit and accept or reject its suggestion. Every change is a new version under **Versions**, where you can compare any two versions or restore one.
 4. **Chat across documents:** on the **Chat** page, pick several documents or a whole folder.
-5. **Admin:** top up credits, suspend users, issue password reset links, set model prices and choose which model answers.
+5. **Admin:** top up credits, suspend users, issue password reset links, set model prices and choose which model answers. Enter each provider's own price per million tokens in **Admin, Models** to see what a credit costs you.
 
 With the default `AI_PROVIDER=fake`, answers are placeholders that cite the best passage. To try an edit offline, ask: `change "old text" to "new text"`.
 
@@ -147,7 +147,7 @@ Users do not choose a model. The administrator picks the one used for every answ
 
 **Re-index after switching.** Documents uploaded in offline mode have offline embeddings, so semantic search works poorly on them until they are re-indexed. Upload them again, or make any small edit with **Edit**, which re-indexes the document.
 
-**Costs.** OpenAI bills per use. The credits users see are separate: set their prices in **Admin, Models** to match your real costs.
+**Costs.** OpenAI bills per use. The credits users see are separate: in **Admin, Models**, enter the provider's price per million tokens next to each model's credit prices. The model dialog then shows what one credit buys in tokens and what it costs you, and **Admin, Usage** shows the provider cost of real usage.
 
 ## 8. Run the checks
 

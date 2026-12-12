@@ -4,6 +4,14 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { ConfirmDialog, FormDialog, Modal, TextInput } from '@/components/dialog';
 import { Alert, Button, Card, Pill } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
+import {
+  costPerCredit,
+  creditCost,
+  formatUsd,
+  providerCost,
+  tokensPerCredit,
+  TYPICAL,
+} from '@/lib/credits';
 import { formatBytes } from '@/lib/format';
 import { useSession } from '@/lib/session';
 
@@ -25,6 +33,8 @@ interface AdminModel {
   multiplier: number;
   creditsPer1kInput: number;
   creditsPer1kOutput: number;
+  costPer1mInputUsd: number | null;
+  costPer1mOutputUsd: number | null;
   isDefault: boolean;
   enabled: boolean;
   /** The server has an API key for this model's provider. */
@@ -405,10 +415,19 @@ function UsersTab() {
 
 function UsageTab() {
   const [usage, setUsage] = useState<Usage | null>(null);
+  const [models, setModels] = useState<AdminModel[]>([]);
   const [days, setDays] = useState(30);
   useEffect(() => {
     void api.get<Usage>(`/admin/usage?days=${days}`).then(setUsage);
   }, [days]);
+  useEffect(() => {
+    void api.get<{ models: AdminModel[] }>('/admin/models').then((r) => setModels(r.models));
+  }, []);
+  // Provider fees for the real token counts, at the prices entered in Models.
+  const feesOf = (row: Usage['byModel'][number]) => {
+    const m = models.find((x) => x.id === row.model);
+    return m ? providerCost(m, row.inputTokens, row.outputTokens) : null;
+  };
   if (!usage) return <p className="text-muted">Loading…</p>;
   return (
     <div className="flex flex-col gap-4">
@@ -443,12 +462,14 @@ function UsageTab() {
               <th className="px-3 py-2">Input tokens</th>
               <th className="px-3 py-2">Output tokens</th>
               <th className="px-3 py-2">Credits used</th>
+              <th className="px-3 py-2">Provider cost</th>
+              <th className="px-3 py-2">Cost per credit</th>
             </tr>
           </thead>
           <tbody>
             {usage.byModel.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-3 py-4 text-muted">
+                <td colSpan={7} className="px-3 py-4 text-muted">
                   No usage in this period.
                 </td>
               </tr>
@@ -460,6 +481,20 @@ function UsageTab() {
                 <td className="px-3 py-2">{m.inputTokens.toLocaleString('en-US')}</td>
                 <td className="px-3 py-2">{m.outputTokens.toLocaleString('en-US')}</td>
                 <td className="px-3 py-2">{m.credits.toLocaleString('en-US')}</td>
+                <td className="px-3 py-2">
+                  {feesOf(m) === null ? (
+                    <span className="text-muted">Not set</span>
+                  ) : (
+                    formatUsd(feesOf(m) ?? 0)
+                  )}
+                </td>
+                <td className="px-3 py-2">
+                  {feesOf(m) === null || m.credits === 0 ? (
+                    <span className="text-muted">–</span>
+                  ) : (
+                    formatUsd((feesOf(m) ?? 0) / m.credits)
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -469,16 +504,68 @@ function UsageTab() {
   );
 }
 
-/** Credits one answer costs, by the same rule as the API: at least 1, rounded up. */
-function estimateCost(
-  input: number,
-  output: number,
-  multiplier: number,
-  tokensIn = 4000,
-  tokensOut = 500,
-) {
-  const raw = (tokensIn / 1000) * input + (tokensOut / 1000) * output;
-  return Math.max(1, Math.ceil(raw * multiplier));
+/**
+ * How a model's credit prices relate to tokens and to what the provider charges: what one
+ * credit buys, what a typical question costs in credits and in provider fees, and so what
+ * each credit costs you.
+ */
+function CreditMap({
+  draft,
+  saved,
+}: {
+  draft: Parameters<typeof costPerCredit>[0];
+  saved: Parameters<typeof costPerCredit>[0];
+}) {
+  const buys = tokensPerCredit(draft);
+  const credits = creditCost(draft);
+  const before = creditCost(saved);
+  const cost = providerCost(draft);
+  const perCredit = costPerCredit(draft);
+  const n = (v: number) => v.toLocaleString('en-US');
+  const row = 'grid gap-0.5 min-[560px]:grid-cols-[150px_1fr] min-[560px]:gap-3';
+  return (
+    <section
+      className="flex flex-col gap-2 rounded-[var(--radius-btn)] bg-sunk px-4 py-3 text-[13.5px]"
+      aria-label="How credits match tokens"
+      data-testid="credit-map"
+    >
+      <h3 className="text-[14px] font-semibold">How credits match tokens</h3>
+      <div className={row}>
+        <span className="text-muted">1 credit buys</span>
+        <span>
+          {buys.input === null ? 'unlimited' : `about ${n(buys.input)}`} tokens read, or{' '}
+          {buys.output === null ? 'unlimited' : `about ${n(buys.output)}`} tokens written
+        </span>
+      </div>
+      <div className={row}>
+        <span className="text-muted">Typical question</span>
+        <span>
+          {n(TYPICAL.input)} tokens read + {n(TYPICAL.output)} written ={' '}
+          <strong>
+            {credits} credit{credits === 1 ? '' : 's'}
+          </strong>
+          {credits !== before && <> (now {before})</>}
+        </span>
+      </div>
+      <div className={row}>
+        <span className="text-muted">Provider cost</span>
+        <span>
+          {cost === null || perCredit === null ? (
+            'Enter the provider\u2019s prices above to see what each credit costs you.'
+          ) : (
+            <>
+              {formatUsd(cost)} for that question, so each credit costs you about{' '}
+              <strong>{formatUsd(perCredit)}</strong>
+            </>
+          )}
+        </span>
+      </div>
+      <p className="text-[12.5px] text-muted">
+        Charges round up to whole credits, with at least 1 per answer. An answer&rsquo;s tokens
+        include its chat title and any conversation summary. Changes apply to the next answer.
+      </p>
+    </section>
+  );
 }
 
 /** Edit one model's name, prices and availability. */
@@ -495,9 +582,18 @@ function ModelDialog({
   const [input, setInput] = useState(String(model.creditsPer1kInput));
   const [output, setOutput] = useState(String(model.creditsPer1kOutput));
   const [multiplier, setMultiplier] = useState(String(model.multiplier));
+  const [costIn, setCostIn] = useState(model.costPer1mInputUsd?.toString() ?? '');
+  const [costOut, setCostOut] = useState(model.costPer1mOutputUsd?.toString() ?? '');
   const [enabled, setEnabled] = useState(model.enabled);
   const [isDefault, setIsDefault] = useState(model.isDefault);
-  const ids = { name: useId(), input: useId(), output: useId(), mult: useId() };
+  const ids = {
+    name: useId(),
+    input: useId(),
+    output: useId(),
+    mult: useId(),
+    costIn: useId(),
+    costOut: useId(),
+  };
 
   const priceIn = Number(input);
   const priceOut = Number(output);
@@ -505,8 +601,25 @@ function ModelDialog({
   const priceOk = (n: number, s: string) =>
     s.trim() !== '' && Number.isFinite(n) && n >= 0 && n <= 10_000;
   const multOk = multiplier.trim() !== '' && Number.isFinite(mult) && mult >= 0.01 && mult <= 100;
+  // The provider's price is optional: blank means not entered yet.
+  const usd = (s: string) => (s.trim() === '' ? null : Number(s));
+  const usdIn = usd(costIn);
+  const usdOut = usd(costOut);
+  const usdOk = (n: number | null) => n === null || (Number.isFinite(n) && n >= 0 && n <= 10_000);
   const allOk =
-    displayName.trim() !== '' && priceOk(priceIn, input) && priceOk(priceOut, output) && multOk;
+    displayName.trim() !== '' &&
+    priceOk(priceIn, input) &&
+    priceOk(priceOut, output) &&
+    multOk &&
+    usdOk(usdIn) &&
+    usdOk(usdOut);
+  const draft = {
+    creditsPer1kInput: priceIn,
+    creditsPer1kOutput: priceOut,
+    multiplier: mult,
+    costPer1mInputUsd: usdIn,
+    costPer1mOutputUsd: usdOut,
+  };
 
   return (
     <FormDialog
@@ -527,6 +640,8 @@ function ModelDialog({
         if (priceIn !== model.creditsPer1kInput) patch.creditsPer1kInput = priceIn;
         if (priceOut !== model.creditsPer1kOutput) patch.creditsPer1kOutput = priceOut;
         if (mult !== model.multiplier) patch.multiplier = mult;
+        if (usdIn !== model.costPer1mInputUsd) patch.costPer1mInputUsd = usdIn;
+        if (usdOut !== model.costPer1mOutputUsd) patch.costPer1mOutputUsd = usdOut;
         if (enabled !== model.enabled) patch.enabled = enabled;
         if (isDefault && !model.isDefault) patch.isDefault = true;
         if (Object.keys(patch).length === 0) return;
@@ -549,7 +664,7 @@ function ModelDialog({
           label="Input price"
           value={input}
           onChange={setInput}
-          inputMode="numeric"
+          inputMode="decimal"
           invalid={!priceOk(priceIn, input)}
           hint="Credits per 1,000 tokens read"
         />
@@ -558,7 +673,7 @@ function ModelDialog({
           label="Output price"
           value={output}
           onChange={setOutput}
-          inputMode="numeric"
+          inputMode="decimal"
           invalid={!priceOk(priceOut, output)}
           hint="Credits per 1,000 tokens written"
         />
@@ -567,11 +682,38 @@ function ModelDialog({
           label="Multiplier"
           value={multiplier}
           onChange={setMultiplier}
-          inputMode="numeric"
+          inputMode="decimal"
           invalid={!multOk}
           hint="0.01 to 100"
         />
       </div>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="text-[14px] font-semibold">What the provider charges you</legend>
+        <p className="text-[13px] text-muted">
+          From {model.provider}&rsquo;s price list, in US dollars per 1 million tokens. Used only
+          here, to show what a credit costs you. Leave blank if unknown.
+        </p>
+        <div className="grid gap-4 min-[560px]:grid-cols-2">
+          <TextInput
+            id={ids.costIn}
+            label="Provider input price"
+            value={costIn}
+            onChange={setCostIn}
+            inputMode="decimal"
+            invalid={!usdOk(usdIn)}
+            hint="US$ per 1M tokens read"
+          />
+          <TextInput
+            id={ids.costOut}
+            label="Provider output price"
+            value={costOut}
+            onChange={setCostOut}
+            inputMode="decimal"
+            invalid={!usdOk(usdOut)}
+            hint="US$ per 1M tokens written"
+          />
+        </div>
+      </fieldset>
       <div className="flex flex-wrap gap-5">
         <label className="flex items-center gap-2 text-[14px]">
           <input
@@ -610,25 +752,13 @@ function ModelDialog({
           answers&rdquo;.
         </p>
       )}
-      <div className="rounded-[var(--radius-btn)] bg-sunk px-3 py-2 text-[13.5px]">
-        {allOk ? (
-          <>
-            A typical question (about 4,000 tokens read, 500 written) costs{' '}
-            <strong>{estimateCost(priceIn, priceOut, mult)} credits</strong>
-            {estimateCost(priceIn, priceOut, mult) !==
-              estimateCost(model.creditsPer1kInput, model.creditsPer1kOutput, model.multiplier) && (
-              <>
-                {' '}
-                (now{' '}
-                {estimateCost(model.creditsPer1kInput, model.creditsPer1kOutput, model.multiplier)})
-              </>
-            )}
-            . Changes apply to the next answer.
-          </>
-        ) : (
-          'Fill in valid prices to see what a typical question costs.'
-        )}
-      </div>
+      {allOk ? (
+        <CreditMap draft={draft} saved={model} />
+      ) : (
+        <p className="rounded-[var(--radius-btn)] bg-sunk px-3 py-2 text-[13.5px]">
+          Fill in valid prices to see how credits match tokens.
+        </p>
+      )}
     </FormDialog>
   );
 }
@@ -652,7 +782,8 @@ function ModelsTab() {
     <div className="flex flex-col gap-3">
       <p className="text-[14px] text-muted">
         Users do not choose a model: every answer uses the one marked <strong>In use</strong>.
-        Prices are in credits per 1,000 tokens, multiplied by the model multiplier.
+        Prices are in credits per 1,000 tokens, multiplied by the model multiplier. Enter each
+        provider&rsquo;s own price to see what a credit costs you.
       </p>
       {offline && (
         <Alert tone="info">
@@ -670,6 +801,7 @@ function ModelsTab() {
               <th className="px-3 py-2">Output</th>
               <th className="px-3 py-2">Multiplier</th>
               <th className="px-3 py-2">Typical question</th>
+              <th className="px-3 py-2">Cost per credit</th>
               <th className="px-3 py-2">Status</th>
               <th className="px-3 py-2">
                 <span className="sr-only">Actions</span>
@@ -685,8 +817,13 @@ function ModelsTab() {
                 <td className="px-3 py-2">{m.creditsPer1kInput}</td>
                 <td className="px-3 py-2">{m.creditsPer1kOutput}</td>
                 <td className="px-3 py-2">×{m.multiplier}</td>
+                <td className="px-3 py-2">{creditCost(m)} credits</td>
                 <td className="px-3 py-2">
-                  {estimateCost(m.creditsPer1kInput, m.creditsPer1kOutput, m.multiplier)} credits
+                  {costPerCredit(m) === null ? (
+                    <span className="text-muted">Not set</span>
+                  ) : (
+                    formatUsd(costPerCredit(m) ?? 0)
+                  )}
                 </td>
                 <td className="px-3 py-2">
                   <span className="flex flex-wrap gap-1">

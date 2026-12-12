@@ -2,7 +2,7 @@
 
 import { PURGE_AFTER_DAYS } from '@sealdoc/shared';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog, TextDialog } from '@/components/dialog';
 import { UploadZone } from '@/components/upload-zone';
 import { Alert, Button, Card, Pill } from '@/components/ui';
@@ -184,19 +184,34 @@ export default function LibraryPage() {
   const [docs, setDocs] = useState<DocumentView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Several reloads can overlap (two uploads finishing together); only the newest
+  // request may update the list, or an older reply could bring back a stale status.
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const request = ++latest.current;
     try {
       const q = folderFilter === undefined ? '' : `?folderId=${folderFilter ?? 'root'}`;
-      setDocs((await api.get<{ documents: DocumentView[] }>(`/documents${q}`)).documents);
+      const res = await api.get<{ documents: DocumentView[] }>(`/documents${q}`);
+      if (request !== latest.current) return;
+      setDocs(res.documents);
       setError(null);
     } catch (err) {
-      setError(errorMessage(err));
+      if (request === latest.current) setError(errorMessage(err));
     }
   }, [folderFilter]);
 
   useEffect(() => {
     void Promise.resolve().then(() => load());
   }, [load]);
+
+  // While anything is still being read or indexed (from this tab, another tab or a
+  // retry), refresh every few seconds so rows turn Ready without a page reload.
+  const pending = docs?.some((d) => d.status === 'queued' || d.status === 'processing') ?? false;
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setInterval(() => void load(), 3000);
+    return () => clearInterval(timer);
+  }, [pending, load]);
 
   const shown = docs?.filter((d) => !labelFilter || d.labelIds.includes(labelFilter)) ?? null;
   const heading =

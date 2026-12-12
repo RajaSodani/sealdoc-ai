@@ -144,3 +144,22 @@
   color: var(--color-navy);
   text-decoration: underline;
 }
+
+/* The passage a citation points to: flashed in the document, then faded out (3.2 s,
+   CITE_FLASH_MS on the document page). */
+@keyframes cite-flash {
+  0%,
+  55% {
+    background-color: color-mix(in srgb, var(--color-gold) 28%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-gold) 28%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 4px transparent;
+  }
+}
+.prose-sealdoc [data-cited],
+.prose-sealdoc tr[data-cited] td {
+  border-radius: 3px;
+  animation: cite-flash 3.2s ease-out forwards;
+}

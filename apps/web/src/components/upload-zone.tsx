@@ -53,6 +53,10 @@ export function UploadZone({
       if (finished) {
         events.close();
         onChange();
+        // A finished upload now has its row in the library below; failures stay listed.
+        if (doc.status === 'ready') {
+          setTimeout(() => setItems((list) => list.filter((i) => i.key !== key)), 4000);
+        }
       }
     });
     events.onerror = () => {
@@ -145,8 +149,20 @@ export function UploadZone({
             >
               <div className="flex items-center justify-between gap-3 text-[14px]">
                 <span className="truncate font-semibold">{i.name}</span>
-                <span className={i.error ? 'text-bad' : 'text-muted'} data-testid="upload-status">
-                  {i.error ?? i.status}
+                <span className="flex items-center gap-2">
+                  <span className={i.error ? 'text-bad' : 'text-muted'} data-testid="upload-status">
+                    {i.error ?? i.status}
+                  </span>
+                  {i.error && (
+                    <button
+                      type="button"
+                      aria-label={`Dismiss ${i.name}`}
+                      onClick={() => setItems((list) => list.filter((x) => x.key !== i.key))}
+                      className="grid size-6 place-items-center rounded text-muted hover:bg-sunk hover:text-ink"
+                    >
+                      ×
+                    </button>
+                  )}
                 </span>
               </div>
               {!i.done && (

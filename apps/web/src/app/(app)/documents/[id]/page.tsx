@@ -2,18 +2,25 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_EDIT_BYTES } from '@sealdoc/shared';
 import { ChatPanel } from '@/components/chat-panel';
 import { ConfirmDialog } from '@/components/dialog';
 import { DocumentEditor } from '@/components/document-editor';
 import { Markdown } from '@/components/markdown';
+import { CompareVersionsDialog } from '@/components/version-compare';
 import { Alert, Button, Card, Pill } from '@/components/ui';
 import { api, API_URL, errorMessage } from '@/lib/api';
+import { blocksToHighlight } from '@/lib/cite-match';
+import { clearCitation, useCitationTarget, type CitationTarget } from '@/lib/citation-target';
+import { scrollToCenter } from '@/lib/scroll';
 import { formatBytes } from '@/lib/format';
 import { useLibrary } from '@/lib/library';
 import { splitPages } from '@/lib/pages';
 import type { Conversation, DocumentView, Version } from '@/lib/types';
+
+/** How long a cited passage stays highlighted; matches the fade in globals.css. */
+const CITE_FLASH_MS = 3200;
 
 /** The document's text page by page, with a chat beside it and its version history. */
 export default function DocumentPage() {
@@ -26,11 +33,21 @@ export default function DocumentPage() {
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [restoring, setRestoring] = useState<Version | null>(null);
+  const [comparing, setComparing] = useState<{ from: number; to: number } | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
   const [versions, setVersions] = useState<Version[]>([]);
   const [panel, setPanel] = useState<'chat' | 'versions' | null>('chat');
   const [chatId, setChatId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const textRef = useRef<HTMLDivElement>(null);
+  // A citation opened with "Show in document" is taken from the in-memory hand-off into
+  // this page's state, so it is forgotten when the page is left.
+  const pending = useCitationTarget(id);
+  const [citation, setCitation] = useState<CitationTarget | null>(null);
+  if (pending && pending !== citation) setCitation(pending);
+  useEffect(() => {
+    if (pending) clearCitation();
+  }, [pending]);
 
   const load = useCallback(
     async (no: number | null = null) => {
@@ -77,8 +94,47 @@ export default function DocumentPage() {
   // Jump to #page-N once the text is on screen (citation chips link here).
   useEffect(() => {
     if (!content || !window.location.hash) return;
-    document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' });
+    const el = document.getElementById(window.location.hash.slice(1));
+    if (el) scrollToCenter(el);
   }, [content]);
+
+  // A citation was opened: flash the lines it points to and scroll the document pane
+  // there, then let the highlight fade. Matching runs on the text on screen; the passage
+  // never leaves memory.
+  const reloadedFor = useRef<CitationTarget | null>(null);
+  useEffect(() => {
+    const root = textRef.current;
+    if (!citation || !root || editing) return;
+    if (viewing !== null && versionNo !== null && viewing !== versionNo) {
+      // Citations point at the current text: leave the older version being viewed.
+      if (reloadedFor.current !== citation) {
+        reloadedFor.current = citation;
+        void Promise.resolve().then(() => load());
+      }
+      return;
+    }
+    for (const el of root.querySelectorAll('[data-cited]')) el.removeAttribute('data-cited');
+    const blocks = Array.from(
+      root.querySelectorAll<HTMLElement>('p, li, tr, h1, h2, h3, h4, h5, h6, blockquote, pre'),
+    ).filter((el) => !el.querySelector('p, li, tr, pre'));
+    const texts = blocks.map((el) =>
+      el.tagName === 'TR'
+        ? Array.from(el.children, (c) => c.textContent ?? '').join(' ')
+        : (el.textContent ?? ''),
+    );
+    const picked = blocksToHighlight(texts, citation.passage, citation.claim);
+    void root.offsetWidth; // restart the fade when the same lines are cited again
+    for (const i of picked) blocks[i]?.setAttribute('data-cited', '');
+    const first =
+      blocks[picked[0] ?? -1] ??
+      (citation.page ? document.getElementById(`page-${citation.page}`) : null);
+    if (first) scrollToCenter(first);
+    const done = setTimeout(() => {
+      for (const el of root.querySelectorAll('[data-cited]')) el.removeAttribute('data-cited');
+      setCitation(null);
+    }, CITE_FLASH_MS);
+    return () => clearTimeout(done);
+  }, [citation, content, editing, viewing, versionNo, load]);
 
   const startChat = async () => {
     const res = await api.post<{ conversation: Conversation }>('/conversations', {
@@ -96,8 +152,10 @@ export default function DocumentPage() {
   const editTooLarge = currentSize > MAX_EDIT_BYTES;
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    // On wide screens the page fits the window: the document, the chat and the version
+    // list each scroll on their own, and the page itself does not.
+    <div className="flex flex-col gap-5 min-[1100px]:h-[calc(100vh-80px)]">
+      <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <Link href="/" className="label-caps text-gold-ink hover:underline">
             ← Library
@@ -155,8 +213,10 @@ export default function DocumentPage() {
       {error && <Alert>{error}</Alert>}
       {notice && <Alert tone="ok">{notice}</Alert>}
 
-      <div className={`grid gap-5 ${panel ? 'min-[1100px]:grid-cols-[1fr_420px]' : ''}`}>
-        <Card className="min-w-0 p-6">
+      <div
+        className={`grid gap-5 min-[1100px]:min-h-0 min-[1100px]:flex-1 min-[1100px]:grid-rows-[minmax(0,1fr)] ${panel ? 'min-[1100px]:grid-cols-[1fr_420px]' : ''}`}
+      >
+        <Card className="min-w-0 p-6 min-[1100px]:overflow-y-auto min-[1100px]:overscroll-contain">
           {oldVersion && (
             <div className="mb-4 flex items-center justify-between gap-2 rounded-[var(--radius-btn)] bg-gold/10 px-3 py-2 text-[14px]">
               <span>You are viewing version {viewing}, not the current one.</span>
@@ -187,7 +247,7 @@ export default function DocumentPage() {
           ) : content === null ? (
             <p className="text-muted">Opening…</p>
           ) : (
-            <div className="flex flex-col gap-6" data-testid="document-text">
+            <div ref={textRef} className="flex flex-col gap-6" data-testid="document-text">
               {pages.map((p, i) => (
                 <section key={i} id={p.page ? `page-${p.page}` : undefined} className="scroll-mt-6">
                   {p.page !== null && (
@@ -203,7 +263,7 @@ export default function DocumentPage() {
         </Card>
 
         {panel === 'chat' && (
-          <Card className="flex h-[calc(100vh-180px)] min-h-[480px] flex-col p-4 min-[1100px]:sticky min-[1100px]:top-6">
+          <Card className="flex h-[75vh] min-h-[480px] flex-col p-4 min-[1100px]:h-auto min-[1100px]:min-h-0">
             {chatId ? (
               <ChatPanel conversationId={chatId} compact />
             ) : (
@@ -224,13 +284,13 @@ export default function DocumentPage() {
         )}
 
         {panel === 'versions' && (
-          <Card className="p-4">
+          <Card className="p-4 min-[1100px]:overflow-y-auto">
             <h2 className="text-[18px]">Version history</h2>
             <ul className="mt-3 flex flex-col gap-2">
               {versions.map((v) => (
                 <li
                   key={v.id}
-                  className="flex items-center justify-between gap-2 rounded-[var(--radius-btn)] border border-line px-3 py-2"
+                  className="flex flex-col gap-1.5 rounded-[var(--radius-btn)] border border-line px-3 py-2"
                   data-testid="version-row"
                 >
                   <div>
@@ -249,7 +309,7 @@ export default function DocumentPage() {
                       · {new Date(v.createdAt).toLocaleString()}
                     </p>
                   </div>
-                  <div className="flex gap-1">
+                  <div className="flex flex-wrap justify-end gap-1">
                     <Button
                       variant="ghost"
                       className="min-h-[32px] px-2 text-[12.5px]"
@@ -257,6 +317,31 @@ export default function DocumentPage() {
                     >
                       View
                     </Button>
+                    {versions.length > 1 && (
+                      <Button
+                        variant="ghost"
+                        className="min-h-[32px] px-2 text-[12.5px]"
+                        aria-label={`Compare version ${v.versionNo}`}
+                        onClick={() => {
+                          // An older version against the current one; the current one
+                          // against the version before it.
+                          const current = versions.find((x) => x.current)?.versionNo ?? v.versionNo;
+                          const previous = Math.max(
+                            ...versions
+                              .filter((x) => x.versionNo < v.versionNo)
+                              .map((x) => x.versionNo),
+                            0,
+                          );
+                          setComparing(
+                            v.current
+                              ? { from: previous || v.versionNo, to: v.versionNo }
+                              : { from: v.versionNo, to: current },
+                          );
+                        }}
+                      >
+                        Compare
+                      </Button>
+                    )}
                     {!v.current && (
                       <Button
                         variant="secondary"
@@ -272,6 +357,14 @@ export default function DocumentPage() {
               ))}
             </ul>
           </Card>
+        )}
+        {comparing && (
+          <CompareVersionsDialog
+            documentId={id}
+            versions={versions}
+            initial={comparing}
+            onClose={() => setComparing(null)}
+          />
         )}
         {restoring && (
           <ConfirmDialog

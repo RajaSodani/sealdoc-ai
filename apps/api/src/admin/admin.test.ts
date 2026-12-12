@@ -83,6 +83,30 @@ describe('admin console', () => {
     await send(admin, 'patch', '/admin/models/gpt-6-luna').send({ isDefault: true }).expect(200);
   });
 
+  it("stores the provider's own price per million tokens, and can clear it", async () => {
+    const admin = await adminAgent();
+    const costOf = async () =>
+      (
+        (await admin.agent.get('/admin/models').expect(200)).body.models as {
+          id: string;
+          costPer1mInputUsd: number | null;
+          costPer1mOutputUsd: number | null;
+        }[]
+      ).find((m) => m.id === 'gpt-6-luna');
+    expect(await costOf()).toMatchObject({ costPer1mInputUsd: null, costPer1mOutputUsd: null });
+    await send(admin, 'patch', '/admin/models/gpt-6-luna')
+      .send({ costPer1mInputUsd: 1.25, costPer1mOutputUsd: 10 })
+      .expect(200);
+    expect(await costOf()).toMatchObject({ costPer1mInputUsd: 1.25, costPer1mOutputUsd: 10 });
+    await send(admin, 'patch', '/admin/models/gpt-6-luna')
+      .send({ costPer1mInputUsd: -1 })
+      .expect(400);
+    await send(admin, 'patch', '/admin/models/gpt-6-luna')
+      .send({ costPer1mInputUsd: null, costPer1mOutputUsd: null })
+      .expect(200);
+    expect(await costOf()).toMatchObject({ costPer1mInputUsd: null, costPer1mOutputUsd: null });
+  });
+
   it('no admin route returns document or chat content', async () => {
     const admin = await adminAgent();
     const user = await signedInAgent(h.app);

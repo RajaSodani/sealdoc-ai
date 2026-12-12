@@ -96,6 +96,20 @@ describe('chat', () => {
     expect(user.credits.reserved).toBe(0);
     expect(await ledgerTotal(h.t.conn, userId)).toBe(user.credits.balance);
 
+    // The cited passage opens for its owner only.
+    const cited = done.citations[0] as { documentId: string; chunkId?: string };
+    const passage = (
+      await a.agent.get(`/documents/${lease.id}/passages/${String(cited.chunkId)}`).expect(200)
+    ).body.passage;
+    expect(passage).toMatchObject({ documentId: lease.id, title: 'lease', current: true });
+    expect(passage.text).toContain('1,200 pounds');
+    expect(passage.text).not.toContain('<!-- page');
+    const other = await signedInAgent(h.app);
+    await other.agent.get(`/documents/${lease.id}/passages/${String(cited.chunkId)}`).expect(404);
+    await a.agent
+      .get(`/documents/${lease.id}/passages/${new ObjectId().toHexString()}`)
+      .expect(404);
+
     const read = (await a.agent.get(`/conversations/${conv.id}`).expect(200)).body;
     expect(read.conversation.title).toBe('Deposit'); // named by the (offline) model
     expect(read.messages.map((m: { role: string }) => m.role)).toEqual(['user', 'assistant']);
@@ -316,6 +330,26 @@ describe('chat helpers', () => {
     const out = checkCitations('A [S2]. B [S9]. C [S1] and [S2].', [s('S1'), s('S2')]);
     expect(out.text).toBe('A [1]. B. C [2] and [1].');
     expect(out.citations).toHaveLength(2);
+  });
+
+  it('reads grouped and full-width source markers as separate citations', () => {
+    const s = (label: string) => ({
+      label,
+      docLabel: 'D1',
+      title: 't',
+      documentId: new ObjectId(),
+      versionId: new ObjectId(),
+      chunkId: new ObjectId(),
+      page: 1,
+      sectionPath: [],
+      text: '',
+      score: 1,
+    });
+    const sources = [s('S1'), s('S2'), s('S3')];
+    expect(checkCitations('A [S1, S3]. B [S2; 1]. C 【S2】.', sources).text).toBe(
+      'A [1][2]. B [3][1]. C [3].',
+    );
+    expect(checkCitations('Only out of scope [S7, S8].', sources).text).toBe('Only out of scope.');
   });
 
   it('applies exact, unique changes only', () => {

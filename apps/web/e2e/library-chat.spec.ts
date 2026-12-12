@@ -48,7 +48,9 @@ test('upload a file, see it reach Ready, ask about it and open a cited page', as
     mimeType: 'text/markdown',
     buffer: Buffer.from(LEASE),
   });
-  await expect(page.getByTestId('upload-status').first()).toHaveText('Ready', { timeout: 30_000 });
+  await expect(page.getByTestId('document-status').first()).toHaveText('Ready', {
+    timeout: 30_000,
+  });
   const row = page.getByTestId('document-row').filter({ hasText: 'lease' });
   await expect(row.getByTestId('document-status')).toHaveText('Ready');
   await shot(page, 'library-uploaded');
@@ -67,10 +69,11 @@ test('upload a file, see it reach Ready, ask about it and open a cited page', as
   const credits = Number((await page.getByTestId('credits-balance').innerText()).replace(/,/g, ''));
   expect(credits).toBeLessThan(1000);
 
-  // The citation opens the page it came from.
+  // Beside its document, a citation scrolls there and flashes the cited lines, then fades.
   await answer.getByTestId('citation-chip').first().click();
-  await expect(page).toHaveURL(/\/documents\/[0-9a-f]{24}(#page-\d+)?$/);
-  await expect(page.getByTestId('document-text')).toBeVisible();
+  const cited = page.getByTestId('document-text').locator('[data-cited]');
+  await expect(cited.first()).toContainText('1,200 pounds');
+  await expect(cited).toHaveCount(0, { timeout: 6_000 });
   expect(cspErrors).toEqual([]);
 });
 
@@ -81,7 +84,9 @@ test('chat page: pick a document, ask, regenerate', async ({ page }) => {
     mimeType: 'text/plain',
     buffer: Buffer.from('Project Falcon launches on 3 March. The budget is 40,000 pounds.\n'),
   });
-  await expect(page.getByTestId('upload-status').first()).toHaveText('Ready', { timeout: 30_000 });
+  await expect(page.getByTestId('document-status').first()).toHaveText('Ready', {
+    timeout: 30_000,
+  });
 
   await page.getByRole('link', { name: 'Chat', exact: true }).click();
   await page.getByRole('checkbox', { name: 'notes' }).check();
@@ -92,6 +97,17 @@ test('chat page: pick a document, ask, regenerate', async ({ page }) => {
   await expect(
     page.getByTestId('assistant-message').getByTestId('citation-chip').first(),
   ).toBeVisible({ timeout: 20_000 });
+
+  // Away from the document, a citation opens the passage, then the document there.
+  await page.getByTestId('assistant-message').getByTestId('citation-chip').first().click();
+  const source = page.getByRole('dialog', { name: /^Source 1/ });
+  await expect(source.getByTestId('citation-passage')).toContainText('Project Falcon');
+  await source.getByRole('button', { name: 'Show in document' }).click();
+  await expect(page).toHaveURL(/\/documents\/[0-9a-f]{24}(#page-\d+)?$/);
+  await expect(page.getByTestId('document-text').locator('[data-cited]').first()).toContainText(
+    'Project Falcon',
+  );
+  await page.goBack();
 
   // No model choice anywhere: the admin decides which model answers.
   await expect(page.getByRole('combobox', { name: /model/i })).toHaveCount(0);
@@ -107,7 +123,9 @@ test('an edit proposal shows as a redline; accepting it makes version 2', async 
     mimeType: 'text/plain',
     buffer: Buffer.from('Staff may work from home two days a week.\n'),
   });
-  await expect(page.getByTestId('upload-status').first()).toHaveText('Ready', { timeout: 30_000 });
+  await expect(page.getByTestId('document-status').first()).toHaveText('Ready', {
+    timeout: 30_000,
+  });
   await page.getByTestId('document-row').getByRole('link', { name: 'policy' }).click();
   await page.getByRole('button', { name: 'Start a chat' }).click();
   await page.getByLabel('Your question').fill('Please change "two days" to "three days"');

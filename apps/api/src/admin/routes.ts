@@ -275,6 +275,8 @@ export function adminRoutes(ctx: AppContext): Router {
       models: models.map(({ _id, ...m }) => ({
         id: _id,
         ...m,
+        costPer1mInputUsd: m.costPer1mInputUsd ?? null,
+        costPer1mOutputUsd: m.costPer1mOutputUsd ?? null,
         ready: m.provider !== 'gemini' && ctx.ai.chat(m.provider) !== null,
       })),
       offline: ctx.env.AI_PROVIDER === 'fake',
@@ -292,6 +294,9 @@ export function adminRoutes(ctx: AppContext): Router {
           multiplier: z.number().min(0.01).max(100).optional(),
           creditsPer1kInput: z.number().min(0).max(10_000).optional(),
           creditsPer1kOutput: z.number().min(0).max(10_000).optional(),
+          // The provider's own price, US dollars per million tokens; null clears it.
+          costPer1mInputUsd: z.number().min(0).max(10_000).nullable().optional(),
+          costPer1mOutputUsd: z.number().min(0).max(10_000).nullable().optional(),
         })
         .strict(),
       req.body,
