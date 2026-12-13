@@ -300,7 +300,14 @@ export default function DocumentPage() {
         {panel === 'chat' && (
           <Card className="flex h-[75vh] min-h-[480px] flex-col p-4 min-[1100px]:h-auto min-[1100px]:min-h-0">
             {chatId ? (
-              <ChatPanel conversationId={chatId} compact />
+              <ChatPanel
+                conversationId={chatId}
+                compact
+                onDocumentChanged={() => {
+                  // An accepted AI edit is a new version: show its text and history.
+                  void load();
+                }}
+              />
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
                 <p className="text-muted">

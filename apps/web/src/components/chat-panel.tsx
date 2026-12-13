@@ -165,9 +165,12 @@ function AssistantMessage({
 export function ChatPanel({
   conversationId,
   compact = false,
+  onDocumentChanged,
 }: {
   conversationId: string;
   compact?: boolean;
+  /** Called after an AI edit is accepted or rejected, so a document on screen can reload. */
+  onDocumentChanged?: () => void;
 }) {
   const { reload } = useSession();
   const { refreshChats } = useLibrary();
@@ -345,7 +348,10 @@ export function ChatPanel({
               docs={docs}
               busy={streaming}
               onRegenerate={regenerate}
-              onChanged={() => void load()}
+              onChanged={() => {
+                void load();
+                onDocumentChanged?.();
+              }}
             />
           ),
         )}

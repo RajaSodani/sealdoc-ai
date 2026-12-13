@@ -155,8 +155,9 @@ test('an edit proposal shows as a redline; accepting it makes version 2', async 
   await card.getByRole('button', { name: 'Accept' }).click();
   await expect(card).toContainText('Accepted');
 
-  await page.reload();
+  // The document beside the chat shows the new version at once, without a reload.
   await expect(page.getByTestId('document-text')).toContainText('three days a week');
+  await expect(page.getByText(/· version 2$/)).toBeVisible();
   await page.getByRole('button', { name: 'Versions' }).click();
   await expect(page.getByTestId('version-row')).toHaveCount(2);
   await shot(page, 'versions');
