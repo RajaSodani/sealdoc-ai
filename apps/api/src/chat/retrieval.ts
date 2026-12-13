@@ -8,6 +8,24 @@ export interface ScopeDoc {
   title: string;
   label: string;
   dek: Buffer;
+  /**
+   * Its current version is not indexed yet (just edited, restored or replaced by a newer
+   * file). It gives no passages meanwhile: answers never come from an older version.
+   */
+  indexing?: boolean;
+}
+
+/** Marks documents whose current version has no passages yet. */
+export async function markIndexing(scope: UserScope, docs: ScopeDoc[]): Promise<void> {
+  for (const d of docs) {
+    const current = d.doc.currentVersionId;
+    d.indexing =
+      !current ||
+      (await scope.documentChunks.countDocuments(
+        { documentId: d.doc._id, versionId: current },
+        { limit: 1 },
+      )) === 0;
+  }
 }
 
 /** A passage given to the model, labelled S1, S2, ... for citations. */
@@ -114,17 +132,11 @@ export async function retrieve(
   for (const d of docs) {
     const isMentioned = mentioned.has(d.doc._id.toHexString());
     const own: Candidate[] = [];
-    // While an accepted edit is re-indexed, the earlier version's chunks still answer.
+    // Only the current version answers. Passages of older versions may still exist for a
+    // moment while the new one is indexed; they are never used.
     const current = d.doc.currentVersionId;
-    const hasCurrent =
-      current !== null &&
-      (await scope.documentChunks.countDocuments(
-        { documentId: d.doc._id, versionId: current },
-        { limit: 1 },
-      )) > 0;
-    const cursor = scope.documentChunks.find(
-      hasCurrent ? { documentId: d.doc._id, versionId: current } : { documentId: d.doc._id },
-    );
+    if (!current || d.indexing) continue;
+    const cursor = scope.documentChunks.find({ documentId: d.doc._id, versionId: current });
     for await (const row of cursor) {
       const embedding = openEmbedding(d.dek, row);
       let score = embedding && query.embedding ? cosine(embedding, query.embedding) : 0;

@@ -12,8 +12,13 @@ export interface IngestJob {
   report: (stage: Stage, progress: number) => Promise<void>;
 }
 
-/** Fields the handler sets on success, besides the status. */
-export type IngestResult = Partial<Pick<DocumentDoc, 'pageCount' | 'currentVersionId'>>;
+/**
+ * Fields the handler sets on success, besides the status. `mergedInto`: the upload was a
+ * newer file for that document and is now its current version, so the upload row goes.
+ */
+export type IngestResult = Partial<Pick<DocumentDoc, 'pageCount' | 'currentVersionId'>> & {
+  mergedInto?: ObjectId;
+};
 
 /**
  * Runs one delivery of an ingest job. Each attempt is claimed once: the claim needs the
@@ -61,7 +66,7 @@ export async function runIngest(
   };
 
   try {
-    const result = await ctx.ingest(ctx, { doc, scope, report });
+    const { mergedInto, ...result } = await ctx.ingest(ctx, { doc, scope, report });
     await scope.documents.updateOne(
       { _id: documentId, status: 'processing' },
       {
@@ -75,6 +80,15 @@ export async function runIngest(
         },
       },
     );
+    if (mergedInto) {
+      // Ready first (the browser watching the upload sees it), then removed: its text
+      // and file now belong to the document it replaced.
+      const now = new Date();
+      await scope.documents.updateOne(
+        { _id: documentId },
+        { $set: { deletedAt: now, purgeAfter: now, 'storage.fileId': null, updatedAt: now } },
+      );
+    }
     return 'done';
   } catch (err) {
     const permanent = err instanceof PermanentJobError;

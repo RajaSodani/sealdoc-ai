@@ -1,6 +1,9 @@
 import {
   createDocumentKey,
   createUserKey,
+  decryptText,
+  deriveKey,
+  encryptText,
   EXAMPLE_MASTER_KEY,
   EnvKeyProvider,
 } from '@sealdoc/crypto';
@@ -13,6 +16,7 @@ import {
   getFile,
   markComplete,
   openChunk,
+  readAllDecrypted,
   readVersionText,
   writeSegments,
 } from '@sealdoc/storage';
@@ -47,8 +51,10 @@ async function newUser() {
 async function uploaded(
   format: 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'txt' | 'md' | 'csv',
   bytes: Uint8Array,
+  owner?: { userId: ObjectId; userKey: Buffer },
+  extra: Partial<Parameters<typeof newDocument>[0]> = {},
 ) {
-  const { userId, userKey } = await newUser();
+  const { userId, userKey } = owner ?? (await newUser());
   const documentId = new ObjectId();
   const { dek, wrappedDek } = createDocumentKey(userKey, documentId.toHexString());
   const fileId = await createEncryptedFile(h.t.db, {
@@ -66,9 +72,10 @@ async function uploaded(
       status: 'queued',
       encryption: { wrappedDek, alg: 'AES-256-GCM', segmentBytes: 1024 * 1024, keyVersion: 1 },
       storage: { provider: 'gridfs', fileId },
+      ...extra,
     }),
   );
-  return { userId, documentId, dek };
+  return { userId, userKey, documentId, dek, fileId };
 }
 
 function runJob(userId: ObjectId, documentId: ObjectId, retry = 0) {
@@ -175,5 +182,89 @@ describe('sandbox', () => {
   it('runs without the process environment', async () => {
     const out = await extractInSandbox('txt', Buffer.from('ok\n'));
     expect(out.markdown).toContain('ok');
+  });
+});
+
+describe('a newer file for an existing document', () => {
+  const fieldsOf = (userKey: Buffer) => deriveKey(userKey, 'fields');
+  const nameField = (id: ObjectId) => ({
+    collection: 'documents',
+    id: id.toHexString(),
+    field: 'fileNameEnc',
+  });
+
+  it('becomes its next version, answers only from it, and leaves no copy behind', async () => {
+    const first = await uploaded(
+      'md',
+      Buffer.from('# Lease\n\nThe rent is 1,000 pounds a month.\n'),
+    );
+    await runJob(first.userId, first.documentId).expect(200);
+    const before = must(await collection(h.t.db, 'documents').findOne({ _id: first.documentId }));
+
+    const owner = { userId: first.userId, userKey: first.userKey };
+    const newer = Buffer.from('# Lease\n\nThe rent is 1,250 pounds a month.\n');
+    const upload = await uploaded('md', newer, owner, { replaces: first.documentId });
+    await collection(h.t.db, 'documents').updateOne(
+      { _id: upload.documentId },
+      {
+        $set: {
+          fileNameEnc: encryptText(
+            fieldsOf(first.userKey),
+            'lease-2027.md',
+            nameField(upload.documentId),
+          ),
+        },
+      },
+    );
+    await runJob(first.userId, upload.documentId).expect(200);
+
+    const scope = forUser(h.t.db, first.userId);
+    const doc = must(await scope.documents.findOne({ _id: first.documentId }));
+    const version = must(await scope.documentVersions.findOne({ _id: must(doc.currentVersionId) }));
+    expect(version).toMatchObject({ versionNo: 2, source: 'upload' });
+    expect(await readVersionText(h.t.db, version, first.dek)).toContain('1,250 pounds');
+    expect(doc).toMatchObject({ status: 'ready', sizeBytes: newer.length });
+    expect(decryptText(fieldsOf(first.userKey), doc.fileNameEnc, nameField(doc._id))).toBe(
+      'lease-2027.md',
+    );
+
+    // The new original is encrypted with this document's key; the old original is gone.
+    expect(doc.storage.fileId?.equals(must(before.storage.fileId))).toBe(false);
+    const file = must(await getFile(h.t.db, must(doc.storage.fileId)));
+    expect((await readAllDecrypted(h.t.db, file, first.dek)).toString()).toBe(newer.toString());
+    expect(await getFile(h.t.db, must(before.storage.fileId))).toBeNull();
+
+    // Only the new version's passages remain.
+    const chunks = await scope.documentChunks.find({ documentId: doc._id }).toArray();
+    expect(chunks.length).toBeGreaterThan(0);
+    expect(chunks.every((c) => c.versionId.equals(version._id))).toBe(true);
+    expect(chunks.map((c) => openChunk(first.dek, c).text).join(' ')).not.toContain('1,000');
+
+    // The upload itself is removed, with its own copy of the file.
+    const row = must(await scope.documents.findOne({ _id: upload.documentId }));
+    expect(row.deletedAt).toBeInstanceOf(Date);
+    expect(row.storage.fileId).toBeNull();
+    expect(await getFile(h.t.db, upload.fileId)).toBeNull();
+  });
+
+  it('fails cleanly when the document it replaces was deleted', async () => {
+    const first = await uploaded('md', Buffer.from('Some text.\n'));
+    await runJob(first.userId, first.documentId).expect(200);
+    await collection(h.t.db, 'documents').updateOne(
+      { _id: first.documentId },
+      { $set: { deletedAt: new Date() } },
+    );
+    const owner = { userId: first.userId, userKey: first.userKey };
+    const upload = await uploaded('md', Buffer.from('Newer text.\n'), owner, {
+      replaces: first.documentId,
+    });
+    await runJob(first.userId, upload.documentId).expect(200);
+    const row = must(await collection(h.t.db, 'documents').findOne({ _id: upload.documentId }));
+    expect(row).toMatchObject({ status: 'failed' });
+    expect(row.processing.error).toBe('replaced_document_missing');
+    const files = h.t.db.collection('documentFiles.files');
+    expect(
+      await files.countDocuments({ 'metadata.objectId': first.documentId.toHexString() }),
+    ).toBe(1);
   });
 });

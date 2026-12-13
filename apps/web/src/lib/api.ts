@@ -249,6 +249,8 @@ export function errorMessage(err: unknown): string {
       return 'The text has characters that cannot be saved. Remove them and try again.';
     case 'not_ready':
       return 'This document is still being processed. Try again in a moment.';
+    case 'new_version_in_progress':
+      return 'A newer file for this document is already being processed. Wait for it to finish.';
     case 'already_current':
       return 'That version is already the current one.';
     case 'default_must_stay_enabled':

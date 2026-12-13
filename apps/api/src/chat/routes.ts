@@ -37,7 +37,7 @@ import {
   titlePrompt,
   withQuote,
 } from './prompt';
-import { retrieve, type ScopeDoc } from './retrieval';
+import { markIndexing, retrieve, type ScopeDoc } from './retrieval';
 import {
   conversationView,
   messageField,
@@ -112,7 +112,7 @@ async function scopeDocs(
   keys: UserKeys,
   conv: Pick<ConversationDoc, 'scope'>,
 ): Promise<ScopeDoc[]> {
-  const filter: Record<string, unknown> = { deletedAt: null, status: 'ready' };
+  const filter: Record<string, unknown> = { deletedAt: null, status: 'ready', replaces: null };
   if (conv.scope.kind === 'folder' && conv.scope.folderId) {
     filter.folderId = {
       $in: await folderTree(scope, conv.scope.folderId, conv.scope.includeSubfolders),
@@ -268,6 +268,7 @@ async function streamAnswer(ctx: AppContext, req: Request, res: Response, input:
     ctx.log.warn('question embedding failed', { ...failure.log, reason: failure.code });
     throw new HttpError(503, failure.code);
   }
+  await markIndexing(auth.scope, docs);
   const sources = await retrieve(
     auth.scope,
     keys.blind,

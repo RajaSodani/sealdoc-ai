@@ -3,7 +3,15 @@ import { DOCUMENT_FILES_BUCKET, collection, ObjectId } from '@sealdoc/db';
 import { must } from '@sealdoc/db/testing';
 import { MAX_UPLOAD_BYTES, UPLOAD_PART_BYTES } from '@sealdoc/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { signedInAgent, startHarness, WEB_ORIGIN, type Harness } from '../test/harness';
+import {
+  makeReady,
+  send,
+  signedInAgent,
+  startHarness,
+  uploadText,
+  WEB_ORIGIN,
+  type Harness,
+} from '../test/harness';
 
 let h: Harness;
 beforeAll(async () => {
@@ -254,5 +262,40 @@ describe('uploads', () => {
     junk[0] = 0x00;
     const { body } = await start(a, 'deck.pptx', junk.length).expect(201);
     await sendPart(a, body.uploadId, 0, junk).expect(415);
+  });
+});
+
+describe('a newer file for an existing document', () => {
+  it('is hidden from the library, one at a time, only for your own ready documents', async () => {
+    const a = await signedInAgent(h.app);
+    const id = await uploadText(a, 'Rent is 1,000 pounds.\n', 'lease.txt');
+    // Not processed yet: no new version can be uploaded for it.
+    await send(a, 'post', '/uploads')
+      .send({ fileName: 'lease.txt', sizeBytes: 10, replacesId: id })
+      .expect(409);
+    await makeReady(h, a.userId, id, 'Rent is 1,000 pounds.');
+
+    const newer = await uploadText(a, 'Rent is 1,250 pounds.\n', 'lease-2027.txt', id);
+    const row = must(await collection(h.t.db, 'documents').findOne({ _id: new ObjectId(newer) }));
+    expect(row.replaces?.toHexString()).toBe(id);
+    const list = (await a.agent.get('/documents').expect(200)).body.documents as { id: string }[];
+    expect(list.map((d) => d.id)).toEqual([id]);
+
+    // Only one at a time.
+    const again = await send(a, 'post', '/uploads')
+      .send({ fileName: 'lease-3.txt', sizeBytes: 10, replacesId: id })
+      .expect(409);
+    expect(again.body.error).toBe('new_version_in_progress');
+
+    // Never for someone else's document.
+    const b = await signedInAgent(h.app);
+    await send(b, 'post', '/uploads')
+      .send({ fileName: 'x.txt', sizeBytes: 10, replacesId: id })
+      .expect(404);
+
+    // Deleting the document takes the pending newer file with it.
+    await send(a, 'delete', `/documents/${id}`).expect(200);
+    const gone = must(await collection(h.t.db, 'documents').findOne({ _id: new ObjectId(newer) }));
+    expect(gone.deletedAt).toBeInstanceOf(Date);
   });
 });

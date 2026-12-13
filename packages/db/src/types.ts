@@ -115,6 +115,13 @@ export interface DocumentDoc {
   };
   storage: { provider: 'gridfs'; fileId: ObjectId | null };
   currentVersionId: ObjectId | null;
+  /**
+   * Set on a newer file uploaded for an existing document: this row is hidden from the
+   * library, and once read it becomes that document's next version and is removed.
+   */
+  replaces?: ObjectId | null;
+  /** The version a replacement became, so a retried job does not add it twice. */
+  mergedVersionId?: ObjectId | null;
   deletedAt: Date | null;
   purgeAfter: Date | null;
   createdAt: Date;
@@ -131,8 +138,11 @@ export interface DocumentVersionDoc {
   contentEnc: EncryptedField | null;
   contentFileId: ObjectId | null;
   sizeBytes: number;
-  /** manual: restored from an older version. edit: changed by hand in the editor. */
-  source: 'extraction' | 'proposal' | 'manual' | 'edit';
+  /**
+   * manual: restored from an older version. edit: changed by hand in the editor.
+   * upload: read from a newer file the user uploaded for this document.
+   */
+  source: 'extraction' | 'proposal' | 'manual' | 'edit' | 'upload';
   fromMessageId: ObjectId | null;
   createdAt: Date;
 }

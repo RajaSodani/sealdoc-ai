@@ -102,7 +102,7 @@ export interface Conversation {
 export interface Version {
   id: string;
   versionNo: number;
-  source: 'extraction' | 'proposal' | 'manual' | 'edit';
+  source: 'extraction' | 'proposal' | 'manual' | 'edit' | 'upload';
   sizeBytes: number;
   current: boolean;
   createdAt: string;

@@ -313,6 +313,32 @@ describe('chat', () => {
   });
 });
 
+describe('a document whose new version is still being indexed', () => {
+  it('never answers from the older version, and says it is being updated', async () => {
+    const a = await signedInAgent(h.app);
+    const lease = await readyDoc(a, LEASE, 'lease.md');
+    const conv = (
+      await send(a, 'post', '/conversations')
+        .send({ documentIds: [lease.id] })
+        .expect(201)
+    ).body.conversation;
+    // A newer version became current; its passages are not stored yet.
+    await collection(h.t.db, 'documents').updateOne(
+      { _id: new ObjectId(lease.id) },
+      { $set: { currentVersionId: new ObjectId() } },
+    );
+    const { status, events } = await ask(a, conv.id, 'How much is the deposit?');
+    expect(status).toBe(200);
+    const sent = must(h.ctx.ai.fake.lastRequest);
+    expect(sent.system).toContain('a new version is being prepared');
+    expect(sent.system).not.toContain('1,200 pounds');
+    const done = must(events.find((e) => e.event === 'done')).data.message as {
+      citations: unknown[];
+    };
+    expect(done.citations).toEqual([]);
+  });
+});
+
 describe('asking about a selected passage', () => {
   it('sends the selection as marked data, stores it encrypted, and keeps it on regenerate', async () => {
     const a = await signedInAgent(h.app);

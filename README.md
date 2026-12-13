@@ -15,11 +15,11 @@ Upload contracts, policies and reports, ask questions with page-level citations,
 
 ## Features
 
-- **Large documents, many formats.** PDF, DOCX, XLSX, PPTX, TXT, MD and CSV up to 100 MB, uploaded in resumable parts with a checksum on each. Scanned PDF pages are read with OCR.
+- **Large documents, many formats.** PDF, DOCX, XLSX, PPTX, TXT, MD and CSV up to 100 MB, uploaded in resumable parts with a checksum on each. Scanned PDF pages are read with OCR, and tables in PDFs keep their columns.
 - **Answers with citations.** Ask about one document, several, or a whole folder. Each citation opens the passage it came from, with the supporting lines highlighted, and can jump to that spot in the document. Select text in a document to ask about that exact passage, as in modern chat apps. Answers stream in as they are written.
-- **Edits you approve.** The assistant proposes exact changes, shown as a redline. Accept to save a new version, or edit the text yourself with a review step before saving. Every version is kept and can be compared with any other, or restored.
+- **Edits you approve.** The assistant proposes exact changes, shown as a redline. Accept to save a new version, or edit the text yourself with a review step before saving. Every version is kept and can be compared with any other, or restored. Upload a newer copy of a file and it becomes the document's next version: answers only ever come from the current version.
 - **Encrypted per user.** Files, extracted text, search indexes, chat messages and even folder names are encrypted with keys derived for each user and each document. The database never holds document content in readable form.
-- **Library tools.** Folders, coloured labels, rename, move, and soft delete with a scheduled purge that erases every trace, keys included.
+- **Library tools.** Search across the titles and text of all your documents (on the encrypted keyword index), folders, coloured labels, rename, move, and soft delete with a scheduled purge that erases every trace, keys included.
 - **Chats named by AI.** Each conversation gets a short title from its first question, as modern chat apps do.
 - **Credits and administration.** Per-answer credit charging with a ledger, an admin console for users, credits, usage, model prices and an audit log, and an administrator account bootstrapped from the environment. Admins see how credits map to tokens and, with the provider's prices entered, what each credit really costs.
 - **Provider choice.** OpenAI by default, Anthropic Claude as an option, and an offline mode that needs no API key, for development and tests.

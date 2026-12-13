@@ -4,6 +4,7 @@ import { PURGE_AFTER_DAYS } from '@sealdoc/shared';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog, TextDialog } from '@/components/dialog';
+import { LibrarySearch } from '@/components/library-search';
 import { UploadZone } from '@/components/upload-zone';
 import { Alert, Button, Card, Pill } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
@@ -183,6 +184,7 @@ export default function LibraryPage() {
   const { folders, folderFilter, labelFilter, labels } = useLibrary();
   const [docs, setDocs] = useState<DocumentView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
 
   // Several reloads can overlap (two uploads finishing together); only the newest
   // request may update the list, or an older reply could bring back a stale status.
@@ -233,18 +235,23 @@ export default function LibraryPage() {
         <Pill tone="ok">Encrypted</Pill>
       </header>
 
-      <UploadZone
-        folderId={typeof folderFilter === 'string' ? folderFilter : null}
-        onChange={() => void load()}
-      />
+      <LibrarySearch onActive={setSearching} />
+
+      {/* Hidden, not removed, while searching: uploads in progress keep going. */}
+      <div className={searching ? 'hidden' : ''}>
+        <UploadZone
+          folderId={typeof folderFilter === 'string' ? folderFilter : null}
+          onChange={() => void load()}
+        />
+      </div>
 
       {error && <Alert>{error}</Alert>}
-      {shown && shown.length === 0 && (
+      {!searching && shown && shown.length === 0 && (
         <Card className="p-8 text-center text-muted">
           No documents here yet. Drop a file above to add one.
         </Card>
       )}
-      {shown && shown.length > 0 && (
+      {!searching && shown && shown.length > 0 && (
         <Card>
           <ul aria-label="Documents">
             {shown.map((d) => (

@@ -1,7 +1,14 @@
 import { strToU8, zipSync } from 'fflate';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ExtractionError, ZIP_LIMITS, extract, parseCsv } from './index';
-import { officeZip, sampleDocx, samplePdf, samplePptx, sampleXlsx } from './samples';
+import {
+  officeZip,
+  sampleDocx,
+  samplePdf,
+  samplePptx,
+  sampleTablePdf,
+  sampleXlsx,
+} from './samples';
 
 const DOCX_MAIN =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml';
@@ -21,6 +28,15 @@ describe('extract', () => {
     expect(out.markdown).toBe(
       '<!-- page: 1 -->\n\nQuarterly Report\nRevenue grew 12 percent.\n\n<!-- page: 2 -->\n\nAppendix A\n\n<!-- page: 3 -->\n\n\n',
     );
+  });
+
+  it('PDF: tables keep their columns, and words drawn apart keep their space', async () => {
+    const out = await extract('pdf', await sampleTablePdf());
+    expect(out.markdown).toContain('Figures in pounds.');
+    expect(out.markdown).toContain(
+      '| Department | Budget | Spent |\n| --- | --- | --- |\n| Design | 120,000 | 96,500 |\n| Marketing | 80,000 | 91,300 |',
+    );
+    expect(out.markdown).toMatch(/\|\n\nMarketing is over budget\./);
   });
 
   it('DOCX: headings, emphasis, lists and tables as Markdown', async () => {

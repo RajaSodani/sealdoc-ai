@@ -1,12 +1,23 @@
-import { openDocumentKey, wipe } from '@sealdoc/crypto';
-import { ObjectId } from '@sealdoc/db';
+import { decryptText, deriveKey, encryptText, openDocumentKey, wipe } from '@sealdoc/crypto';
+import { ObjectId, type DocumentDoc, type UserScope, type WithId } from '@sealdoc/db';
 import { ExtractionError, MAX_RENDER_BATCH, fillPages, type Extraction } from '@sealdoc/ingest';
-import { deleteVersion, getFile, readAllDecrypted, saveVersion } from '@sealdoc/storage';
+import {
+  createEncryptedFile,
+  deleteEncryptedFile,
+  deleteVersion,
+  getFile,
+  markComplete,
+  readAllDecrypted,
+  saveVersion,
+  writeSegments,
+} from '@sealdoc/storage';
+import { MongoServerError } from 'mongodb';
 import { userKeyFor, type WorkerContext } from '../context';
 import { extractInSandbox, renderInSandbox } from '../extract/sandbox';
 import { PermanentJobError } from './errors';
 import { indexVersion } from './indexing';
 import type { IngestJob, IngestResult } from './runner';
+import { ENCRYPTION_SEGMENT_BYTES, UPLOAD_PART_BYTES } from '@sealdoc/shared';
 
 export type IngestHandler = (ctx: WorkerContext, job: IngestJob) => Promise<IngestResult>;
 
@@ -26,7 +37,11 @@ export const ingestDocument: IngestHandler = async (ctx, { doc, scope, report })
     const bytes = await readAllDecrypted(db, file, dek);
     let extraction: Extraction;
     let markdown: string;
+    let target: Replacement | null = null;
     try {
+      // A newer file for an existing document: its bytes are needed again, under the
+      // other document's key, so open that document before the plaintext is wiped.
+      if (doc.replaces) target = await openReplacementTarget(ctx, scope, doc, userKey, bytes);
       await report('extract', 15);
       try {
         extraction = await extractInSandbox(doc.format, bytes);
@@ -41,6 +56,9 @@ export const ingestDocument: IngestHandler = async (ctx, { doc, scope, report })
         { _id: doc._id },
         { $set: { 'processing.ocrPages': ocr.pages } },
       );
+    } catch (err) {
+      if (target) await target.discard();
+      throw err;
     } finally {
       bytes.fill(0);
     }
@@ -50,7 +68,18 @@ export const ingestDocument: IngestHandler = async (ctx, { doc, scope, report })
         .replace(/<!-- page: \d+ -->/g, '')
         .trim() === ''
     ) {
+      if (target) await target.discard();
       throw new PermanentJobError('no_text_found');
+    }
+    if (target) {
+      try {
+        return await target.merge(markdown, extraction.pageCount, report);
+      } catch (err) {
+        await target.discard();
+        throw err;
+      } finally {
+        target.close();
+      }
     }
 
     const earlier = await scope.documentVersions.findOne(
@@ -111,4 +140,161 @@ async function ocrEmptyPages(
     await report('ocr', ((i + images.length) / pages.length) * 100);
   }
   return { markdown: fillPages(extraction.markdown, texts), pages: pages.length };
+}
+
+interface Replacement {
+  /** Makes the extracted text the document's next version and indexes it. */
+  merge(
+    markdown: string,
+    pageCount: number | null,
+    report: IngestJob['report'],
+  ): Promise<IngestResult>;
+  /** Removes the re-encrypted copy when reading the newer file failed. */
+  discard(): Promise<void>;
+  close(): void;
+}
+
+/**
+ * Prepares to fold a newer upload into the document it replaces. The file is encrypted
+ * again with that document's own key (every file is bound to its document), so it can
+ * become the document's original. Nothing visible changes until merge().
+ */
+async function openReplacementTarget(
+  ctx: WorkerContext,
+  scope: UserScope,
+  upload: WithId<DocumentDoc>,
+  userKey: Buffer,
+  bytes: Buffer,
+): Promise<Replacement> {
+  const db = ctx.mongo.db;
+  if (!upload.replaces) throw new PermanentJobError('replaced_document_missing');
+  const target = await scope.documents.findOne({ _id: upload.replaces, deletedAt: null });
+  if (!target?.currentVersionId) throw new PermanentJobError('replaced_document_missing');
+  const dek = openDocumentKey(userKey, target._id.toHexString(), target.encryption.wrappedDek);
+
+  // A retry after the merge already happened only needs to finish indexing.
+  const merged =
+    upload.mergedVersionId && target.currentVersionId.equals(upload.mergedVersionId)
+      ? upload.mergedVersionId
+      : null;
+  let fileId: ObjectId | null = null;
+  /** Once the document points at the new file, it must never be discarded. */
+  let swapped = Boolean(merged);
+  if (!merged) {
+    fileId = await createEncryptedFile(db, {
+      userId: upload.userId,
+      objectId: target._id.toHexString(),
+      plaintextSize: bytes.length,
+    });
+    const file = await getFile(db, fileId);
+    if (!file) throw new Error('new file record missing');
+    const step = UPLOAD_PART_BYTES;
+    for (let at = 0; at < bytes.length; at += step) {
+      await writeSegments(
+        db,
+        file,
+        dek,
+        at / ENCRYPTION_SEGMENT_BYTES,
+        bytes.subarray(at, at + step),
+      );
+    }
+    await markComplete(db, fileId);
+  }
+
+  return {
+    async merge(markdown, pageCount, report) {
+      let versionId = merged;
+      if (!versionId) {
+        versionId = await nextVersion(db, scope, dek, target._id, markdown);
+        const fields = deriveKey(userKey, 'fields');
+        try {
+          const fileName = decryptText(fields, upload.fileNameEnc, {
+            collection: 'documents',
+            id: upload._id.toHexString(),
+            field: 'fileNameEnc',
+          });
+          await scope.documents.updateOne(
+            { _id: upload._id },
+            { $set: { mergedVersionId: versionId } },
+          );
+          // The document now answers from the new version only; its old original goes.
+          await scope.documents.updateOne(
+            { _id: target._id, deletedAt: null },
+            {
+              $set: {
+                currentVersionId: versionId,
+                'storage.fileId': fileId,
+                format: upload.format,
+                mimeType: upload.mimeType,
+                sizeBytes: upload.sizeBytes,
+                contentHmac: upload.contentHmac,
+                pageCount,
+                fileNameEnc: encryptText(fields, fileName, {
+                  collection: 'documents',
+                  id: target._id.toHexString(),
+                  field: 'fileNameEnc',
+                }),
+                'processing.stage': 'embed',
+                'processing.progress': 0,
+                updatedAt: new Date(),
+              },
+            },
+          );
+          swapped = true;
+        } finally {
+          fields.fill(0);
+        }
+        if (target.storage.fileId) await deleteEncryptedFile(db, target.storage.fileId);
+      }
+      await indexVersion(
+        ctx,
+        scope,
+        { userKey, dek },
+        { documentId: target._id, versionId, markdown },
+        report,
+      );
+      await scope.documents.updateOne(
+        { _id: target._id, currentVersionId: versionId },
+        { $set: { 'processing.stage': null, 'processing.progress': 100, updatedAt: new Date() } },
+      );
+      // The upload's own copy of the file is no longer needed.
+      if (upload.storage.fileId) await deleteEncryptedFile(db, upload.storage.fileId);
+      return { pageCount, mergedInto: target._id };
+    },
+    async discard() {
+      if (fileId && !swapped) await deleteEncryptedFile(db, fileId);
+    },
+    close() {
+      wipe(dek);
+    },
+  };
+}
+
+/** Saves the text as the document's next version number, retrying if another took it. */
+async function nextVersion(
+  db: WorkerContext['mongo']['db'],
+  scope: UserScope,
+  dek: Buffer,
+  documentId: ObjectId,
+  content: string,
+): Promise<ObjectId> {
+  for (let attempt = 0; ; attempt++) {
+    const last = await scope.documentVersions.findOne(
+      { documentId },
+      { sort: { versionNo: -1 }, projection: { versionNo: 1 } },
+    );
+    const _id = new ObjectId();
+    try {
+      await saveVersion(db, scope, dek, {
+        _id,
+        documentId,
+        versionNo: (last?.versionNo ?? 0) + 1,
+        source: 'upload',
+        content,
+      });
+      return _id;
+    } catch (err) {
+      if (!(err instanceof MongoServerError && err.code === 11000) || attempt >= 3) throw err;
+    }
+  }
 }

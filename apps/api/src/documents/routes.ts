@@ -28,6 +28,7 @@ import { authOf, requireAuth } from '../auth/middleware';
 import type { AppContext } from '../context';
 import { HttpError, parse } from '../http/errors';
 import { documentKey, documentView, encryptDocField, keysFor, newDocumentKey } from './keys';
+import { searchDocuments } from './search';
 
 /** Unfinished uploads one user may have open at once. */
 export const MAX_OPEN_UPLOADS = 3;
@@ -69,6 +70,8 @@ const createUpload = z.object({
   fileName: z.string().min(1).max(255),
   sizeBytes: z.number().int().min(1),
   folderId: z.string().nullable().optional(),
+  /** A newer file for this existing document: it becomes the document's next version. */
+  replacesId: z.string().optional(),
 });
 
 const completeUpload = z.object({
@@ -132,7 +135,23 @@ export function uploadRoutes(ctx: AppContext): Router {
     if (!format) throw new HttpError(415, 'unsupported_format');
 
     let folderId: ObjectId | null = null;
-    if (body.folderId) {
+    let replaces: ObjectId | null = null;
+    if (body.replacesId) {
+      replaces = objectId(body.replacesId);
+      const target = await auth.scope.documents.findOne(
+        { _id: replaces, deletedAt: null },
+        { projection: { status: 1, folderId: 1 } },
+      );
+      if (!target) throw new HttpError(404, 'not_found');
+      if (target.status !== 'ready') throw new HttpError(409, 'not_ready');
+      // One newer file at a time, so two uploads cannot race to become the next version.
+      const pending = await auth.scope.documents.countDocuments(
+        { replaces, deletedAt: null, status: { $in: ['uploading', 'queued', 'processing'] } },
+        { limit: 1 },
+      );
+      if (pending > 0) throw new HttpError(409, 'new_version_in_progress');
+      folderId = target.folderId;
+    } else if (body.folderId) {
       folderId = objectId(body.folderId);
       if (!(await auth.scope.folders.findOne({ _id: folderId }))) {
         throw new HttpError(404, 'folder_not_found');
@@ -176,6 +195,7 @@ export function uploadRoutes(ctx: AppContext): Router {
             },
             storage: { provider: 'gridfs', fileId },
             currentVersionId: null,
+            replaces,
             deletedAt: null,
             purgeAfter: null,
             createdAt: now,
@@ -374,6 +394,8 @@ function statusView(
   };
 }
 
+const searchBody = z.object({ query: z.string().trim().min(2).max(200) }).strict();
+
 const listQuery = z.object({
   folderId: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -399,10 +421,27 @@ export function documentRoutes(ctx: AppContext): Router {
   const router = Router();
   router.use(requireAuth(ctx));
 
+  /**
+   * Searches titles and text. POST, so search words never sit in a URL or a request log.
+   */
+  router.post('/search', async (req, res) => {
+    const auth = authOf(req);
+    const { query } = parse(searchBody, req.body);
+    const keys = await keysFor(ctx, auth.userId);
+    res.set('Cache-Control', 'no-store').json({
+      results: await searchDocuments(auth.scope, keys, query),
+    });
+  });
+
   router.get('/', async (req, res) => {
     const auth = authOf(req);
     const q = parse(listQuery, req.query);
-    const filter: Record<string, unknown> = { deletedAt: null, status: { $ne: 'uploading' } };
+    // Newer files being read for an existing document are not documents of their own.
+    const filter: Record<string, unknown> = {
+      deletedAt: null,
+      status: { $ne: 'uploading' },
+      replaces: null,
+    };
     if (q.folderId !== undefined)
       filter.folderId = q.folderId === 'root' ? null : objectId(q.folderId);
     if (q.before) filter.updatedAt = { $lt: new Date(q.before) };
@@ -705,6 +744,11 @@ export function documentRoutes(ctx: AppContext): Router {
       { $set: { deletedAt: now, purgeAfter, updatedAt: now } },
     );
     if (!doc) throw new HttpError(404, 'not_found');
+    // A newer file still being read for it goes too.
+    await auth.scope.documents.updateMany(
+      { replaces: id, deletedAt: null },
+      { $set: { deletedAt: now, purgeAfter: now, updatedAt: now } },
+    );
     await audit(ctx, req, {
       action: 'document.deleted',
       actorId: auth.userId,

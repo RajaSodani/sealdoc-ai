@@ -5,23 +5,90 @@ interface TextItem {
   str: string;
   hasEOL: boolean;
   transform: number[];
+  width?: number;
+  height?: number;
 }
 
-function pageText(items: unknown[]): string {
-  let out = '';
+/** A line of a page, split into cells where the text has wide horizontal gaps. */
+type Line = string[];
+
+/**
+ * Rebuilds a page's lines from pdf.js text pieces, using their positions: a jump in the
+ * baseline starts a new line, a wide gap on the same line starts a new cell (table
+ * columns), and a small gap is a space, so words drawn separately do not run together.
+ */
+function pageLines(items: unknown[]): Line[] {
+  const lines: Line[] = [];
+  let cells: string[] = [''];
   let lastY: number | null = null;
+  let lastEnd: number | null = null;
+  const endLine = () => {
+    const trimmed = cells.map((c) => c.replace(/\s+/g, ' ').trim());
+    if (trimmed.some(Boolean)) lines.push(trimmed.filter((c, i) => c || i === 0));
+    cells = [''];
+    lastEnd = null;
+  };
   for (const raw of items) {
     if (!raw || typeof raw !== 'object' || !('str' in raw)) continue;
     const item = raw as TextItem;
-    const y = item.transform[5] ?? 0;
-    // A jump in the baseline is a new line even when the PDF does not say so.
-    if (lastY !== null && Math.abs(y - lastY) > 2 && !out.endsWith('\n')) out += '\n';
-    out += item.str;
-    // pdf.js marks line ends with empty items too; one line break is enough.
-    if (item.hasEOL && !(item.str === '' && out.endsWith('\n'))) out += '\n';
+    const [a = 0, b = 0, c = 0, d = 0, x = 0, y = 0] = item.transform;
+    const size = Math.hypot(c, d) || Math.hypot(a, b) || item.height || 10;
+    if (lastY !== null && Math.abs(y - lastY) > Math.max(2, size * 0.3)) endLine();
+    const wide = Math.max(size * 1.2, 8);
+    if (item.str !== '' && item.str.trim() === '') {
+      // pdf.js turns a horizontal jump into a whitespace piece as wide as the jump.
+      const width = Math.abs(item.width ?? 0);
+      if (width > wide) cells.push('');
+      else cells[cells.length - 1] += ' ';
+      lastEnd = (lastEnd ?? x) + width;
+    } else if (item.str !== '') {
+      const cell = cells.length - 1;
+      if (lastEnd !== null) {
+        const gap = x - lastEnd;
+        if (gap > wide) cells.push('');
+        else if (gap > size * 0.15 && !/\s$/.test(cells[cell] ?? '') && !/^\s/.test(item.str))
+          cells[cell] += ' ';
+      }
+      cells[cells.length - 1] += item.str;
+      lastEnd = x + (item.width ?? 0);
+    }
     lastY = y;
+    if (item.hasEOL) endLine();
   }
-  return out.replace(/[ \t]+\n/g, '\n').trim();
+  endLine();
+  return lines;
+}
+
+const cellText = (cell: string) => cell.replace(/\|/g, '\\|');
+
+/**
+ * Lines as Markdown. Two or more consecutive lines with the same number of cells (two or
+ * more) are a table; other multi-cell lines keep a wide space between their cells.
+ */
+function linesToMarkdown(lines: Line[]): string {
+  const out: string[] = [];
+  for (let i = 0; i < lines.length;) {
+    const cols = lines[i]?.length ?? 0;
+    let end = i + 1;
+    while (cols >= 2 && end < lines.length && lines[end]?.length === cols) end += 1;
+    if (cols >= 2 && end - i >= 2) {
+      const rows = lines.slice(i, end).map((r) => `| ${r.map(cellText).join(' | ')} |`);
+      out.push('', rows[0] ?? '', `|${' --- |'.repeat(cols)}`, ...rows.slice(1), '');
+      i = end;
+    } else {
+      out.push((lines[i] ?? []).join('   '));
+      i += 1;
+    }
+  }
+  return out
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** A page's text as Markdown, tables included. */
+function pageText(items: unknown[]): string {
+  return linesToMarkdown(pageLines(items));
 }
 
 /** Text of every page. Fonts are not loaded and XFA forms are not rendered; pdf.js never runs PDF JavaScript. */

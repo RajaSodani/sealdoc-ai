@@ -52,6 +52,7 @@ const SOURCE: Record<Version['source'], string> = {
   proposal: 'AI edit',
   manual: 'restored',
   edit: 'your edit',
+  upload: 'new file',
 };
 
 /**

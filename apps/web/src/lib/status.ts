@@ -15,6 +15,7 @@ const ERRORS: Record<string, string> = {
   extraction_timeout: 'This file took too long to read.',
   too_large_to_extract: 'This file is too complex to read.',
   queue_unavailable: 'Processing could not start. Try again.',
+  replaced_document_missing: 'The document this file was meant to update has been deleted.',
 };
 
 /** Plain words for where a document is in processing. */

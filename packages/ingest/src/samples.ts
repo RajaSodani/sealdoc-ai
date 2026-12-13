@@ -29,6 +29,36 @@ export async function samplePdf(): Promise<Uint8Array> {
   return doc.save();
 }
 
+/**
+ * A PDF page with a heading, a sentence drawn in two pieces, and a table whose cells are
+ * drawn one by one at column positions, as reporting tools do.
+ */
+export async function sampleTablePdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage();
+  page.drawText('Q3 Budget', { x: 50, y: 760, font, size: 16 });
+  page.drawText('Figures in', { x: 50, y: 730, font, size: 11 });
+  page.drawText('pounds.', {
+    x: 50 + font.widthOfTextAtSize('Figures in ', 11),
+    y: 730,
+    font,
+    size: 11,
+  });
+  const rows = [
+    ['Department', 'Budget', 'Spent'],
+    ['Design', '120,000', '96,500'],
+    ['Marketing', '80,000', '91,300'],
+  ];
+  rows.forEach((row, r) =>
+    row.forEach((cell, c) =>
+      page.drawText(cell, { x: 50 + c * 150, y: 690 - r * 20, font, size: 11 }),
+    ),
+  );
+  page.drawText('Marketing is over budget.', { x: 50, y: 610, font, size: 11 });
+  return doc.save();
+}
+
 export async function sampleDocx(): Promise<Uint8Array> {
   const doc = new Document({
     sections: [

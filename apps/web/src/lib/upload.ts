@@ -20,13 +20,15 @@ export async function uploadFile(
   folderId: string | null,
   onProgress: (p: UploadProgress) => void,
   signal?: AbortSignal,
+  /** Upload a newer file for this document: it becomes the document's next version. */
+  replacesId?: string,
 ): Promise<string> {
   const created = await api.post<{ uploadId: string; partBytes: number; partCount: number }>(
     '/uploads',
     {
       fileName: file.name,
       sizeBytes: file.size,
-      ...(folderId ? { folderId } : {}),
+      ...(replacesId ? { replacesId } : folderId ? { folderId } : {}),
     },
   );
   const id = created.uploadId;

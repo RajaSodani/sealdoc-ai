@@ -8,6 +8,7 @@ import { ChatPanel, QuoteCard } from '@/components/chat-panel';
 import { ConfirmDialog } from '@/components/dialog';
 import { DocumentEditor } from '@/components/document-editor';
 import { Markdown } from '@/components/markdown';
+import { NewVersionButton } from '@/components/new-version';
 import { CompareVersionsDialog } from '@/components/version-compare';
 import { Alert, Button, Card, Pill } from '@/components/ui';
 import { api, API_URL, errorMessage } from '@/lib/api';
@@ -217,6 +218,24 @@ export default function DocumentPage() {
               Edit
             </Button>
           )}
+          {!editing && (
+            <NewVersionButton
+              documentId={id}
+              currentVersionId={versionId}
+              disabled={doc?.status !== 'ready'}
+              onDone={() => {
+                setError(null);
+                setNotice(
+                  'The new file is now the current version. Answers use only its text; earlier versions stay in Versions.',
+                );
+                void load();
+              }}
+              onError={(message) => {
+                setNotice(null);
+                setError(message);
+              }}
+            />
+          )}
           <Button
             variant={panel === 'chat' ? 'primary' : 'secondary'}
             onClick={() => setPanel(panel === 'chat' ? null : 'chat')}
@@ -352,6 +371,7 @@ export default function DocumentPage() {
                           proposal: 'Accepted AI edit',
                           manual: 'Restored',
                           edit: 'Edited by you',
+                          upload: 'New file uploaded',
                         }[v.source]
                       }{' '}
                       · {new Date(v.createdAt).toLocaleString()}

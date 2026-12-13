@@ -76,14 +76,19 @@ export function cookieValue(res: request.Response, name: string): string | undef
 export type Agent = Awaited<ReturnType<typeof signedInAgent>>;
 
 /** Uploads a small text file through the real upload routes; returns the document id. */
-export async function uploadText(a: Agent, text = 'hello world\n', fileName = 'note.txt') {
+export async function uploadText(
+  a: Agent,
+  text = 'hello world\n',
+  fileName = 'note.txt',
+  replacesId?: string,
+) {
   const data = Buffer.from(text);
   const sha = createHash('sha256').update(data).digest('hex');
   const created = await a.agent
     .post('/uploads')
     .set('Origin', WEB_ORIGIN)
     .set('X-CSRF-Token', a.csrf)
-    .send({ fileName, sizeBytes: data.length })
+    .send({ fileName, sizeBytes: data.length, ...(replacesId ? { replacesId } : {}) })
     .expect(201);
   const id = created.body.uploadId as string;
   await a.agent
