@@ -315,27 +315,36 @@ function UsersTab() {
                     >
                       Credits
                     </Button>
-                    <Button
-                      variant="ghost"
-                      className="min-h-[32px] px-2 text-[12.5px]"
-                      onClick={() => setDialog({ kind: 'status', user: u })}
-                    >
-                      {u.status === 'active' ? 'Suspend' : 'Restore'}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      className="min-h-[32px] px-2 text-[12.5px]"
-                      onClick={() => setDialog({ kind: 'role', user: u })}
-                    >
-                      {u.role === 'admin' ? 'Make user' : 'Make admin'}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      className="min-h-[32px] px-2 text-[12.5px]"
-                      onClick={() => setDialog({ kind: 'reset', user: u })}
-                    >
-                      Reset link
-                    </Button>
+                    {u.role === 'admin' ? (
+                      // Admin accounts are protected; the API refuses these actions too.
+                      <span className="self-center px-2 text-[12.5px] text-muted">
+                        Protected admin
+                      </span>
+                    ) : (
+                      <>
+                        <Button
+                          variant="ghost"
+                          className="min-h-[32px] px-2 text-[12.5px]"
+                          onClick={() => setDialog({ kind: 'status', user: u })}
+                        >
+                          {u.status === 'active' ? 'Suspend' : 'Restore'}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          className="min-h-[32px] px-2 text-[12.5px]"
+                          onClick={() => setDialog({ kind: 'role', user: u })}
+                        >
+                          Make admin
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          className="min-h-[32px] px-2 text-[12.5px]"
+                          onClick={() => setDialog({ kind: 'reset', user: u })}
+                        >
+                          Reset link
+                        </Button>
+                      </>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -384,28 +393,20 @@ function UsersTab() {
         ))}
       {dialog?.kind === 'role' && (
         <ConfirmDialog
-          title={dialog.user.role === 'admin' ? 'Remove admin access?' : 'Make this user an admin?'}
+          title="Make this user an admin?"
           description={
-            dialog.user.role === 'admin' ? (
-              <>
-                <strong className="text-ink">{dialog.user.email}</strong> loses access to this
-                console.
-              </>
-            ) : (
-              <>
-                <strong className="text-ink">{dialog.user.email}</strong> can manage users, credits
-                and models. Admins never see document or chat content.
-              </>
-            )
+            <>
+              <strong className="text-ink">{dialog.user.email}</strong> can manage users, credits
+              and models. Admins never see document or chat content. Admin accounts cannot be
+              suspended or demoted from this console.
+            </>
           }
-          confirmLabel={dialog.user.role === 'admin' ? 'Remove admin' : 'Make admin'}
-          danger={dialog.user.role !== 'admin'}
+          confirmLabel="Make admin"
+          danger
           onClose={closeDialog}
           onConfirm={async () => {
-            await api.patch(`/admin/users/${dialog.user.id}`, {
-              role: dialog.user.role === 'admin' ? 'user' : 'admin',
-            });
-            await done(`Role changed for ${dialog.user.email}.`);
+            await api.patch(`/admin/users/${dialog.user.id}`, { role: 'admin' });
+            await done(`${dialog.user.email} is now an admin.`);
           }}
         />
       )}

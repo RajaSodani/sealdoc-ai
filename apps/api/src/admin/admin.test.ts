@@ -59,6 +59,17 @@ describe('admin console', () => {
       .expect(200);
     await send(admin, 'patch', `/admin/users/${admin.userId}`).send({ role: 'user' }).expect(400);
 
+    // The promoted user is now an admin: no suspension, demotion or reset link for them.
+    for (const body of [{ status: 'suspended' }, { role: 'user' }]) {
+      const res = await send(admin, 'patch', `/admin/users/${user.userId}`).send(body).expect(403);
+      expect(res.body.error).toBe('admin_protected');
+    }
+    const link = await send(admin, 'post', `/admin/users/${user.userId}/reset-link`).expect(403);
+    expect(link.body.error).toBe('admin_protected');
+    const still = await admin.agent.get('/admin/users').query({ search: user.email }).expect(200);
+    expect(still.body.users[0]).toMatchObject({ role: 'admin', status: 'active' });
+    await user.agent.get('/me').expect(200);
+
     const audit = await admin.agent
       .get('/admin/audit')
       .query({ targetId: user.userId })

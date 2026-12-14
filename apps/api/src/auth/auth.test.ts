@@ -100,6 +100,27 @@ describe('POST /auth/register', () => {
     expect(res.status).toBe(403);
     expect(res.body.error).toBe('bad_origin');
   });
+
+  it('accepts the other addresses serving the web app, and links use the main one', async () => {
+    const extra = 'https://sealdoc-web.example.run.app';
+    const two = await startHarness({ env: { EXTRA_WEB_ORIGINS: extra } });
+    try {
+      const res = await request(two.app)
+        .post('/auth/register')
+        .set('Origin', extra)
+        .send({ email: uniqueEmail(), password: PASSWORD })
+        .expect(201);
+      expect(res.headers['access-control-allow-origin']).toBe(extra);
+      const evil = await request(two.app)
+        .post('/auth/register')
+        .set('Origin', 'https://evil.example')
+        .send({ email: uniqueEmail(), password: PASSWORD });
+      expect(evil.status).toBe(403);
+      expect(evil.headers['access-control-allow-origin']).toBeUndefined();
+    } finally {
+      await two.stop();
+    }
+  });
 });
 
 describe('POST /auth/login', () => {

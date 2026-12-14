@@ -200,6 +200,8 @@ export function errorMessage(err: unknown): string {
     }
     case 'account_suspended':
       return 'This account is suspended. Contact your administrator.';
+    case 'admin_protected':
+      return 'Admin accounts cannot be suspended, demoted or sent a reset link.';
     case 'email_taken':
       return 'An account with this email already exists. Sign in instead.';
     case 'invalid_request':

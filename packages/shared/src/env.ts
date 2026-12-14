@@ -21,6 +21,20 @@ export const serverEnvSchema = z
     WORKER_PORT: port.default(4100),
     /** Browser origin allowed to call the API (CORS and cookies arrive in part 4). */
     WEB_ORIGIN: z.url().default('http://localhost:3000'),
+    /**
+     * Other addresses that serve the same web app (e.g. the Cloud Run address next to a custom
+     * domain), comma separated. They pass the origin checks; links in the app use WEB_ORIGIN.
+     */
+    EXTRA_WEB_ORIGINS: z
+      .string()
+      .default('')
+      .transform((v) =>
+        v
+          .split(',')
+          .map((o) => o.trim().replace(/\/+$/, ''))
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.url())),
     MONGODB_URI: mongoUri,
     MONGODB_DB_NAME: z
       .string()
@@ -172,6 +186,13 @@ export const serverEnvSchema = z
     }
     if (env.WEB_ORIGIN.startsWith('http://')) {
       ctx.addIssue({ code: 'custom', path: ['WEB_ORIGIN'], message: 'production needs https' });
+    }
+    if (env.EXTRA_WEB_ORIGINS.some((o) => o.startsWith('http://'))) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EXTRA_WEB_ORIGINS'],
+        message: 'production needs https',
+      });
     }
   });
 

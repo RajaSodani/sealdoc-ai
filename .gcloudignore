@@ -8,3 +8,5 @@
 **/node_modules
 **/.next
 **/dist
+# Docs, screenshots and the demo video are not part of any image.
+docs/

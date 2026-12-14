@@ -33,6 +33,7 @@ or work before launch.
 | Admins cannot change their own role or status; suspension signs the user out everywhere                                                                            | `admin.test.ts`                                                                                            | Verified |
 | Password reset by admin is a one-time link, 30 minutes, token in the URL fragment                                                                                  | `auth.test.ts`                                                                                             | Verified |
 | Sessions: httpOnly, Secure, SameSite=Strict cookies; refresh rotation with reuse detection; CSRF token on every state change; Origin check                         | `auth.test.ts`                                                                                             | Verified |
+| Admin accounts cannot be suspended, demoted or sent a reset link from the console                                                                                  | `admin.test.ts` "lists users with totals"                                                                  | Verified |
 | Brute force: per-IP limits on sign-up and sign-in, account lockout, optional Turnstile                                                                             | `auth.test.ts`                                                                                             | Verified |
 | The worker accepts jobs only with a Google OIDC token from `sealdoc-tasks` (cloud) or the shared secret (local)                                                    | `jobs.test.ts`, `app.test.ts` (worker)                                                                     | Verified |
 
@@ -54,7 +55,7 @@ or work before launch.
 | Control                                                                                                         | How it is checked                                   | Status   |
 | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | -------- |
 | Web: nonce-based CSP, `strict-dynamic`, `connect-src` limited to the API, `frame-ancestors 'none'`, no referrer | `proxy.ts`; e2e tests fail on any CSP console error | Verified |
-| API: `default-src 'none'` CSP, HSTS with preload, CORS only for the web origin                                  | `app.test.ts` (API)                                 | Verified |
+| API: `default-src 'none'` CSP, HSTS with preload, CORS only for the web origin(s)                               | `app.test.ts` (API)                                 | Verified |
 | Production refuses http origins and worker URLs                                                                 | `env.test.ts`                                       | Verified |
 
 ## Money

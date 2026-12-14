@@ -66,4 +66,4 @@ Run `pnpm format` before finishing. A change is done when format, lint, typechec
 
 ## Docs to keep in sync
 
-`README.md`, `docs/setup.md`, `docs/security.md` (controls table: add a row with its test when adding a control), `docs/operations.md`, `docs/deploy-staging.md`, and `.env.example` (every new variable, with a comment).
+`README.md`, `docs/setup.md`, `docs/security.md` (controls table: add a row with its test when adding a control), `docs/operations.md`, `docs/deploy-production.md`, `docs/deploy-staging.md`, and `.env.example` (every new variable, with a comment).

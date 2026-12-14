@@ -23,11 +23,16 @@ declare global {
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+/** True for the web app's own address or one of the other addresses serving it. */
+export function isWebOrigin(ctx: AppContext, origin: string): boolean {
+  return origin === ctx.env.WEB_ORIGIN || ctx.env.EXTRA_WEB_ORIGINS.includes(origin);
+}
+
 /** Refuses state-changing requests sent by a page on another origin. */
 export function originCheck(ctx: AppContext): RequestHandler {
   return (req, _res, next) => {
     const origin = req.get('origin');
-    if (UNSAFE.has(req.method) && origin && origin !== ctx.env.WEB_ORIGIN) {
+    if (UNSAFE.has(req.method) && origin && !isWebOrigin(ctx, origin)) {
       next(new HttpError(403, 'bad_origin'));
       return;
     }

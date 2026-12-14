@@ -5,7 +5,17 @@
 **A private document vault with an AI assistant.**
 Upload contracts, policies and reports, ask questions with page-level citations, and edit them with AI suggestions you approve. Every file is encrypted with a key unique to its owner.
 
-[Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Security](#security) · [Configuration](#configuration) · [Setup guide](docs/setup.md)
+### [Try it live: sealdoc-ai.rajasodani.com](https://sealdoc-ai.rajasodani.com)
+
+[Features](#features) · [Demo video](#demo) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Security](#security) · [Configuration](#configuration) · [Setup guide](docs/setup.md)
+
+<br />
+
+<a id="demo"></a>
+
+[![Watch the 2-minute demo](docs/demo/sealdoc-demo-poster.jpg)](docs/demo/sealdoc-demo.mp4)
+
+**[Watch the 2-minute demo](docs/demo/sealdoc-demo.mp4)**: upload, cited answers, AI edits you approve, version history. Captions: [sealdoc-demo.srt](docs/demo/sealdoc-demo.srt).
 
 <br />
 
@@ -143,13 +153,14 @@ scripts/      Load test
 
 ## Deployment
 
-The API and worker ship as one Docker image (`--build-arg APP=api` or `APP=worker`) for Cloud Run, with jobs on Cloud Tasks, keys in Secret Manager and MongoDB Atlas. The web app deploys on Firebase App Hosting. A GitHub Actions workflow deploys staging on every push to `main`.
+The live app runs on Google Cloud Run: web app, API and a private worker, with jobs on Cloud Tasks, keys in Secret Manager and MongoDB Atlas. One `Dockerfile` builds all three (`--build-arg APP=api|worker|web`), on Cloud Build (`cloudbuild.yaml`). The web app forwards `/api` to the API so the browser sees one site and the strict session cookies work.
 
-See [docs/deploy-staging.md](docs/deploy-staging.md) for the one-time Google Cloud setup and [docs/operations.md](docs/operations.md) for backups, the key-recovery drill and the purge schedule.
+See [docs/deploy-production.md](docs/deploy-production.md) for how the live app is set up and rolled out, [docs/deploy-staging.md](docs/deploy-staging.md) for the GitHub Actions staging setup and [docs/operations.md](docs/operations.md) for backups, the key-recovery drill and the purge schedule.
 
 ## Documentation
 
 - [Setup guide](docs/setup.md): from a fresh machine to a running app
 - [Security](docs/security.md): controls and how each is verified
 - [Operations](docs/operations.md): backups, key recovery, purge, load testing
-- [Deployment](docs/deploy-staging.md): Google Cloud staging setup
+- [Production](docs/deploy-production.md): the live Google Cloud setup and how to roll out
+- [Staging](docs/deploy-staging.md): Google Cloud staging setup with GitHub Actions

@@ -5,7 +5,7 @@ import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { adminRoutes } from './admin/routes';
-import { originCheck } from './auth/middleware';
+import { isWebOrigin, originCheck } from './auth/middleware';
 import { authRoutes } from './auth/routes';
 import type { AppContext } from './context';
 import { errorHandler, notFound, requestLog } from './http/errors';
@@ -52,9 +52,9 @@ export function createApp({ ctx, db = ctx?.mongo.db }: AppDeps = {}): Express {
   if (ctx) {
     app.use(
       cors({
-        // Only the web app's origin gets CORS headers; every other origin gets none.
+        // Only the web app's origins get CORS headers; every other origin gets none.
         origin: (origin, done) => {
-          done(null, origin === ctx.env.WEB_ORIGIN);
+          done(null, origin !== undefined && isWebOrigin(ctx, origin));
         },
         credentials: true,
         allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-Part-SHA256', 'If-Match'],

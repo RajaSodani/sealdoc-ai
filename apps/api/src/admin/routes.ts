@@ -50,9 +50,11 @@ export function adminRoutes(ctx: AppContext): Router {
     const userId = new ObjectId(id);
     const user = await collection(ctx.mongo.db, 'users').findOne(
       { _id: userId },
-      { projection: { _id: 1 } },
+      { projection: { _id: 1, role: 1 } },
     );
     if (!user) throw new HttpError(404, 'not_found');
+    // A reset link for an admin would let whoever holds it take over the console.
+    if (user.role === 'admin') throw new HttpError(403, 'admin_protected');
 
     const tokens = collection(ctx.mongo.db, 'authTokens');
     const now = new Date();
@@ -121,7 +123,10 @@ export function adminRoutes(ctx: AppContext): Router {
     res.json({ users: users.map((u) => adminUserView(u, byUser.get(u._id.toHexString()))) });
   });
 
-  /** Suspend or restore an account, or change its role. Suspension signs the user out everywhere. */
+  /**
+   * Suspend or restore an account, or make it an admin. Suspension signs the user out everywhere.
+   * Admin accounts are refused.
+   */
   router.patch('/users/:id', async (req, res) => {
     const actor = authOf(req).userId;
     const userId = userIdOf(req.params.id);
@@ -138,6 +143,9 @@ export function adminRoutes(ctx: AppContext): Router {
     const users = collection(ctx.mongo.db, 'users');
     const before = await users.findOne({ _id: userId }, { projection: { role: 1, status: 1 } });
     if (!before) throw new HttpError(404, 'not_found');
+    // Admin accounts cannot be suspended or demoted from the console, so one admin can never
+    // lock out another. The ADMIN_EMAIL account is managed from the environment.
+    if (before.role === 'admin') throw new HttpError(403, 'admin_protected');
     const updated = await users.findOneAndUpdate(
       { _id: userId },
       { $set: { ...(body as Partial<Pick<UserDoc, 'role' | 'status'>>), updatedAt: new Date() } },

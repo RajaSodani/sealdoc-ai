@@ -92,6 +92,29 @@ describe('loadServerEnv', () => {
     expect(env.NODE_ENV).toBe('production');
   });
 
+  it('reads extra web addresses and needs https for them in production', () => {
+    expect(loadServerEnv(LOCAL).EXTRA_WEB_ORIGINS).toEqual([]);
+    const prod = {
+      NODE_ENV: 'production',
+      MONGODB_URI: 'mongodb+srv://cluster0.example.mongodb.net',
+      WEB_ORIGIN: 'https://app.sealdoc.ai',
+      KEY_PROVIDER: 'secret-manager',
+      MASTER_KEY_SECRET: 'projects/p/secrets/master/versions/latest',
+      ...CLOUD_JOBS,
+    };
+    const env = loadServerEnv({
+      ...prod,
+      EXTRA_WEB_ORIGINS: ' https://a.run.app/ , https://b.example.com ',
+    });
+    expect(env.EXTRA_WEB_ORIGINS).toEqual(['https://a.run.app', 'https://b.example.com']);
+    expect(() => loadServerEnv({ ...prod, EXTRA_WEB_ORIGINS: 'http://a.run.app' })).toThrow(
+      /EXTRA_WEB_ORIGINS production needs https/,
+    );
+    expect(() => loadServerEnv({ ...LOCAL, EXTRA_WEB_ORIGINS: 'not a url' })).toThrow(
+      /EXTRA_WEB_ORIGINS/,
+    );
+  });
+
   it('refuses the example master key in production', () => {
     expect(() =>
       loadServerEnv({
