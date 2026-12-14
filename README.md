@@ -5,7 +5,7 @@
 **A private document vault with an AI assistant.**
 Upload contracts, policies and reports, ask questions with page-level citations, and edit them with AI suggestions you approve. Every file is encrypted with a key unique to its owner.
 
-### [Try it live: sealdoc-ai.rajasodani.com](https://sealdoc-ai.rajasodani.com)
+### Try it live: [sealdoc-ai.rajasodani.com](https://sealdoc-ai.rajasodani.com)
 
 [Features](#features) · [Demo video](#demo) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Security](#security) · [Configuration](#configuration) · [Setup guide](docs/setup.md)
 
