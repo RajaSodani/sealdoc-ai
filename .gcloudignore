@@ -1,0 +1,10 @@
+# What gcloud uploads to Cloud Build: the repository, never secrets or local state.
+.git
+.gcloudignore
+#!include:.gitignore
+.env
+.env.*
+!.env.example
+**/node_modules
+**/.next
+**/dist

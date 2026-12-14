@@ -28,6 +28,14 @@ export const serverEnvSchema = z
       .default('sealdoc'),
     /** Number of proxies in front of the app (1 on Cloud Run), so client IPs are read correctly. */
     TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+    /**
+     * The path the browser uses for the API when the web app forwards it (e.g. /api), so
+     * cookie paths match what the browser sees. Empty when the browser calls the API directly.
+     */
+    API_PUBLIC_PATH: z
+      .string()
+      .regex(/^(\/[A-Za-z0-9_-]+)*$/, 'a path like /api, or empty')
+      .default(''),
 
     // Encryption keys (part 3). `env` reads MASTER_KEY; on Cloud Run it is mounted from Secret Manager.
     KEY_PROVIDER: z.enum(['env', 'secret-manager']).default('env'),

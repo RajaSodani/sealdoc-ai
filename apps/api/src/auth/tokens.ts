@@ -9,8 +9,8 @@ export const RESET_TTL_SECONDS = 30 * 60;
 
 export const ACCESS_COOKIE = 'sd_at';
 export const REFRESH_COOKIE = 'sd_rt';
-/** The refresh cookie is only ever sent to the auth routes. */
-const REFRESH_PATH = '/auth';
+/** The refresh cookie is only ever sent to the auth routes, at the path the browser uses. */
+const refreshPath = (ctx: AppContext) => `${ctx.env.API_PUBLIC_PATH}/auth`;
 
 export interface AccessClaims {
   sub: string;
@@ -93,12 +93,12 @@ export function setSessionCookies(
   });
   res.cookie(REFRESH_COOKIE, refresh, {
     ...cookieBase(ctx),
-    path: REFRESH_PATH,
+    path: refreshPath(ctx),
     maxAge: REFRESH_TTL_SECONDS * 1000,
   });
 }
 
 export function clearSessionCookies(ctx: AppContext, res: Response): void {
   res.clearCookie(ACCESS_COOKIE, { ...cookieBase(ctx), path: '/' });
-  res.clearCookie(REFRESH_COOKIE, { ...cookieBase(ctx), path: REFRESH_PATH });
+  res.clearCookie(REFRESH_COOKIE, { ...cookieBase(ctx), path: refreshPath(ctx) });
 }

@@ -8,7 +8,6 @@
 **/.turbo
 **/coverage
 **/*.tsbuildinfo
-apps/web
 .git
 .github
 docs

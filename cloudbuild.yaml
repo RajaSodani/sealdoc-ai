@@ -1,0 +1,12 @@
+# Builds one image on Google Cloud Build (no local Docker needed):
+#   gcloud builds submit --config cloudbuild.yaml \
+#     --substitutions _APP=api,_TARGET=service,_IMAGE=REGION-docker.pkg.dev/PROJECT/sealdoc/sealdoc-api:TAG
+# _APP is api, worker or web; _TARGET is service for the API and worker, web for the web app.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    env: ['DOCKER_BUILDKIT=1']
+    args: ['build', '--build-arg', 'APP=${_APP}', '--target', '${_TARGET}', '-t', '${_IMAGE}', '.']
+images: ['${_IMAGE}']
+options:
+  machineType: E2_HIGHCPU_8
+timeout: 1800s

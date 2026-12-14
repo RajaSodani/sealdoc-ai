@@ -9,17 +9,24 @@ import { PASSWORD_MIN } from '@/lib/rules';
 
 /** Opened from an admin-issued link. The token is in the URL fragment, which never reaches a server log. */
 export default function ResetPasswordPage() {
-  const [token, setToken] = useState<string | null>(null);
+  // undefined while the link is being read; null when the page was opened without a token.
+  const [token, setToken] = useState<string | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const value = new URLSearchParams(window.location.hash.slice(1)).get('token');
-    // Read once, then drop it from the address bar and history.
-    if (value) window.history.replaceState(null, '', window.location.pathname);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the URL fragment is browser-only
-    setToken(value);
+    if (value) {
+      // Read once, then drop it from the address bar and history.
+      window.history.replaceState(null, '', window.location.pathname);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the URL fragment is browser-only
+      setToken(value);
+    } else {
+      // React runs effects twice in development: the second run finds the fragment already
+      // removed and must not discard the token the first run read.
+      setToken((current) => current ?? null);
+    }
   }, []);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -67,7 +74,7 @@ export default function ResetPasswordPage() {
       title="Choose a new password"
       lead="This link works once and expires 30 minutes after it was issued."
     >
-      {token === null ? (
+      {token === undefined ? null : token === null ? (
         <Alert>This page needs the full link your administrator gave you.</Alert>
       ) : (
         <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>

@@ -61,6 +61,22 @@ describe('POST /auth/register', () => {
     expect(log?.ipHash).toMatch(/^[0-9a-f]{32}$/);
   });
 
+  it('scopes the refresh cookie to the path the browser uses when the web app forwards calls', async () => {
+    const proxied = await startHarness({ env: { API_PUBLIC_PATH: '/api' } });
+    try {
+      const res = await request(proxied.app)
+        .post('/auth/register')
+        .set('Origin', WEB_ORIGIN)
+        .send({ email: uniqueEmail(), password: PASSWORD })
+        .expect(201);
+      const cookies = (res.headers['set-cookie'] as unknown as string[]).join('\n');
+      expect(cookies).toMatch(/sd_rt=.*Path=\/api\/auth.*HttpOnly/);
+      expect(cookies).toMatch(/sd_at=.*Path=\/;/);
+    } finally {
+      await proxied.stop();
+    }
+  });
+
   it('refuses a duplicate email', async () => {
     const email = uniqueEmail();
     await post('/auth/register').send({ email, password: PASSWORD }).expect(201);
